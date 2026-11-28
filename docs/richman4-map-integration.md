@@ -1,5 +1,17 @@
 # 原版参照与主游戏地图样板（2026-11-06）
 
+## 地图与街景素材审计
+
+在 Google Drive 的「我的云端硬盘 / 大富翁4-已解密素材」中，九个独立分包按 `richman4-materials-part01.zip` 至 `richman4-materials-part09.zip` 命名。[打开素材文件夹](https://drive.google.com/drive/folders/1eeJIlbIXhsunpjwcQPsYQw18ghiR04h3)
+
+| 核对对象 | 分包和包内示例 | 本作实现 |
+| --- | --- | --- |
+| 路网与路口层次 | 09 包 `tools/smp_png/map/0008_01.png` | `src/game/MapData.js`、`src/ui/MapAtlas.js` |
+| 地面与岸线 | 07 包 `tools/gnd_png/0000.png` | `src/game/HarborCoastline.js`、`src/engine/TidalLandscape.js` |
+| 建筑与植被轮廓 | 05 包 `play/art/m49.png`、09 包 `play/art/m114.png` | `src/engine/DepartureLandmarks.js`、`src/engine/StreetServiceLandmarks.js` |
+
+下载与解压可使用仓库外的 `/tmp/dafuweng-qa/drive-round2/`。完整素材索引、对照提交、测试命令与新局检查步骤见 [PR #15 审计 Walkthrough](https://github.com/linjunsen470-a11y/Dafuweng/pull/15#issuecomment-7243096992)。
+
 ## 依据与边界
 
 参照1998年《大富翁4》的官方说明书（Steam所附41页扫描PDF），查看了PDF第6、8–32页的规则、游戏界面、住宅图例、公司、神明及卡片道具；重点放大第9页（书页8）和第15页（书页14）。图例为五级已建住宅，不能将空地算作一级。没有把后来的资料片或手机版内容当成原版基线，也不把说明书数值直接移植成本作平衡参数。
