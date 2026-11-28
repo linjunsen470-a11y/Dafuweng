@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { paintedParts } from './PaintedParts.js';
 
 const cream = '#fff0bb';
 const brass = '#e5ab49';
@@ -66,20 +66,7 @@ function clockworkDog(add, box) {
 
 // A single vertex-coloured mesh per encounter keeps the board affordable on phones.
 export function createRoadEncounter(type) {
-  const pieces = [];
-  function add(geometry, color, x, y, z) {
-    geometry.translate(x, y, z);
-    if (geometry.index) {
-      const indexed = geometry;
-      geometry = indexed.toNonIndexed();
-      indexed.dispose();
-    }
-    const tint = new THREE.Color(color);
-    const colors = new Float32Array(geometry.attributes.position.count * 3);
-    for (let i = 0; i < colors.length; i += 3) tint.toArray(colors, i);
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    pieces.push(geometry);
-  }
+  const { add, finish } = paintedParts();
   function box(x, y, z, width, height, depth, color) {
     add(new THREE.BoxGeometry(width, height, depth), color, x, y, z);
   }
@@ -96,10 +83,5 @@ export function createRoadEncounter(type) {
     add(new THREE.ConeGeometry(.2, .45, 8), accent, 0, 1, 0);
   }
 
-  const geometry = mergeGeometries(pieces);
-  pieces.forEach(piece => piece.dispose());
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .78 }));
-  mesh.name = 'road-encounter-' + type.toLowerCase();
-  mesh.castShadow = mesh.receiveShadow = true;
-  return mesh;
+  return finish('road-encounter-' + type.toLowerCase());
 }

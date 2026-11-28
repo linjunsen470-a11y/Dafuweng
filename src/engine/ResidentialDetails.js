@@ -8,7 +8,7 @@ function batch(parts, material) {
 }
 
 // Fit the windows to the actual wall at each storey, including a recessed upper floor.
-export function addFacadeWindows(group, material, storeys) {
+export function addFacadeWindows(group, material, storeys, addFrame) {
   const panes = [];
   for (const [wall, heights] of storeys) {
     const { width, depth } = wall.geometry.parameters;
@@ -16,12 +16,16 @@ export function addFacadeWindows(group, material, storeys) {
     for (const y of heights) {
       for (const face of [-1, 1]) {
         for (const column of [-0.28, 0.28]) {
+          const windowX = x + width * column, windowZ = z + depth * column;
+          const frontZ = z + face * depth / 2, sideX = x + face * width / 2;
           panes.push(
             new THREE.BoxGeometry(0.32, 0.36, 0.06)
-              .translate(x + width * column, y, z + face * depth / 2),
+              .translate(windowX, y, frontZ),
             new THREE.BoxGeometry(0.06, 0.36, 0.32)
-              .translate(x + face * width / 2, y, z + depth * column)
+              .translate(sideX, y, windowZ)
           );
+          addFrame?.(windowX, y, frontZ, 0);
+          addFrame?.(sideX, y, windowZ, Math.PI / 2);
         }
       }
     }

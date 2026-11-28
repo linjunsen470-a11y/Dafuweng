@@ -147,7 +147,7 @@ describe('Richman 4 board path, tile art, and property building visuals', () => 
       const windows = villa.children.filter(mesh => mesh.userData.isWindow);
       expect(windows).toHaveLength(1);
       villa.updateMatrixWorld(true);
-      const walls = villa.children.filter(mesh => mesh.isMesh && mesh !== windows[0]);
+      const walls = villa.children.filter(mesh => mesh.geometry?.type === 'BoxGeometry');
       for (const sign of [-1, 1]) {
         for (const [normal, origin] of [
           [[sign, 0, 0], [sign * 3, 2.20, -0.08 + 2.02 * 0.28]],
@@ -246,6 +246,48 @@ describe('Richman 4 board path, tile art, and property building visuals', () => 
         expect(draw.mock.lastCall[0]).toBe(`${name} ${maxLevel}/${maxLevel}`);
       }
     } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('opens the gate onto the street and builds three different rooflines on the same official lot', () => {
+    const spy = stubCanvas2D();
+    const tile = GRAND_BAY_MAP.tiles.find(entry => entry.type === 'PROPERTY' && entry.lot?.position);
+    const map = { ...GRAND_BAY_MAP, tiles: [tile] };
+    const board = Object.assign(Object.create(BoardBuilder.prototype), {
+      scene3D: { scene: new THREE.Scene(), timeOfDay: 'DAY' }, activeMapDefinition: map,
+      tilePositions: [], tileMeshes: [], buildingMeshes: new Map(), specialTileMeshes: new Map(), vacantLotMeshes: new Map()
+    });
+    board.tilePositions[tile.id] = new THREE.Vector3(tile.position.x, 0.28, tile.position.z);
+    document.documentElement.classList.add('reduce-motion');
+    try {
+      board.rebuildMapLandmarks(map);
+      const vacant = board.vacantLotMeshes.get(tile.id);
+      const gate = vacant.getObjectByName('garden-gate-and-footpath');
+      vacant.updateMatrixWorld();
+      const towardsRoad = board.tilePositions[tile.id].clone().sub(vacant.position).setY(0).normalize();
+      const direction = new THREE.Vector3(0, 0, 1).applyQuaternion(vacant.quaternion);
+      expect(direction.dot(towardsRoad)).toBeCloseTo(1);
+      const ray = new THREE.Raycaster(new THREE.Vector3(), direction.clone().negate(), 0, 1.3);
+      ray.ray.origin.copy(vacant.localToWorld(new THREE.Vector3(0, 0.48, 2.1)));
+      expect(ray.intersectObject(gate)).toHaveLength(0);
+      ray.ray.origin.copy(vacant.localToWorld(new THREE.Vector3(0.56, 0.48, 2.1)));
+      expect(ray.intersectObject(gate).length).toBeGreaterThan(0);
+      for (const [level, name] of ['garden-gate-and-footpath', 'ridge-cottage', 'balcony-villa', 'arcade-belvedere'].entries()) {
+        board.updateBuildingMesh(tile.id, level, '#d06247', 'RESIDENTIAL');
+        const house = board.buildingMeshes.get(tile.id), trim = house.getObjectByName(name);
+        expect(vacant.visible).toBe(false);
+        expect(house.rotation.y).toBeCloseTo(vacant.rotation.y);
+        trim.geometry.computeBoundingBox();
+        const bounds = trim.geometry.boundingBox;
+        expect(Math.max(-bounds.min.x, bounds.max.x, -bounds.min.z, bounds.max.z)).toBeLessThanOrEqual(1.60);
+        const draws = [];
+        house.traverse(mesh => { if (mesh.isMesh) draws.push(mesh); });
+        expect(draws.length).toBeLessThanOrEqual(8);
+      }
+    } finally {
+      board.clearDynamicMap();
+      document.documentElement.classList.remove('reduce-motion');
       spy.mockRestore();
     }
   });

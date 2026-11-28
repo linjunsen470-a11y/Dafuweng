@@ -166,8 +166,12 @@ async function runTest() {
     console.log('✅ Game HUD successfully entered.');
 
     console.log('\n--- Step 3-Mode: Testing mode objective center ---');
-    await clickTool('#btn-mode-status');
-    await page.waitForSelector('#modal-mode-status:not(.hidden)', { timeout: 3000 });
+    // Arm the observer before opening the lazy-loaded dialog. DOM mutations are
+    // observable even when software WebGL rendering stalls the next frame.
+    await Promise.all([
+      page.waitForFunction(() => document.querySelector('#modal-mode-status:not(.hidden) .mode-standing-row'), { polling: 'mutation' }),
+      clickTool('#btn-mode-status')
+    ]);
     const modeRuleCount = await page.$$eval('.mode-rule-grid article', elements => elements.length);
     const modeStandingCount = await page.$$eval('.mode-standing-row', elements => elements.length);
     if (modeRuleCount < 3) throw new Error(`Expected mode-specific rules, got ${modeRuleCount}`);
@@ -718,33 +722,31 @@ async function runTest() {
     console.log('\n--- Step 7: Testing Dice Roll (Click & Space bar) and Movement & AI Turns ---');
     console.log('Clicking "掷骰子" button for Player 1 turn...');
     await page.evaluate(() => {
-      window.__dicePresentation = null;
-      const started = performance.now();
-      const inspect = () => {
-        const element = document.querySelector('.presentation-dice-result.is-visible');
-        if (element) {
-          const style = getComputedStyle(element);
-          if (Number(style.opacity) >= 0.9) {
-            const rect = element.getBoundingClientRect();
-            window.__dicePresentation = {
-              dice: element.querySelectorAll('.presentation-die').length,
-              fits: window.receiptTextFits(element, ['.presentation-dice-row', '.presentation-dice-total']),
-              text: element.textContent.replace(/\s+/g, ' ').trim(),
-              opacity: Number(style.opacity), visibility: style.visibility,
-              width: rect.width, height: rect.height
-            };
-            return;
-          }
-        }
-        if (performance.now() - started < 30000) requestAnimationFrame(inspect);
-      };
-      requestAnimationFrame(inspect);
+      window.__rollHit = null;
+      document.addEventListener('click', event => {
+        const button = event.target.closest('button');
+        window.__rollHit = button?.id || event.target.tagName;
+      }, { capture: true, once: true });
     });
-    await Promise.all([
-      page.waitForFunction(() => window.__dicePresentation !== null, { timeout: 30000 }),
-      page.click('#btn-roll')
+    // Measure the result as soon as the game attaches the visible receipt to
+    // its host. A software renderer can draw fewer frames than the receipt lasts.
+    const [receipt] = await Promise.all([
+      page.waitForFunction(() => {
+        const element = document.querySelector('#presentation-dice-host .presentation-dice-result.is-visible');
+        if (!element) return false;
+        const style = getComputedStyle(element);
+        const rect = element.getBoundingClientRect();
+        return {
+          dice: element.querySelectorAll('.presentation-die').length,
+          fits: window.receiptTextFits(element, ['.presentation-dice-row', '.presentation-dice-total']),
+          text: element.textContent.replace(/\s+/g, ' ').trim(),
+          opacity: Number(style.opacity), visibility: style.visibility,
+          width: rect.width, height: rect.height
+        };
+      }, { polling: 'mutation', timeout: 30000 }),
+      clickHudButton('#btn-roll')
     ]);
-    const dicePresentation = await page.evaluate(() => window.__dicePresentation);
+    const dicePresentation = await receipt.jsonValue();
     if (dicePresentation.dice < 1 || !dicePresentation.text.includes('前进') || !dicePresentation.text.includes('步')
       || dicePresentation.opacity < 0.9 || dicePresentation.visibility !== 'visible' || !dicePresentation.fits) {
       throw new Error(`Dice presentation content mismatch: ${JSON.stringify(dicePresentation)}`);
@@ -826,7 +828,18 @@ async function runTest() {
 
   } catch (err) {
     console.error('❌ Test failed with error:', err);
-    console.error('Visible dialogs:', await page.$$eval('.modal:not(.hidden)', dialogs => dialogs.map(el => el.id || el.className)));
+    console.error('Game UI at failure:', await page.evaluate(() => {
+      const roll = document.getElementById('btn-roll');
+      const rect = roll?.getBoundingClientRect();
+      const under = rect && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      return {
+        dialogs: [...document.querySelectorAll('.modal:not(.hidden)')].map(el => el.id || el.className),
+        lastRollClick: window.__rollHit, rollDisabled: roll?.disabled, rollInert: !!roll?.closest('[inert]'),
+        overRoll: under?.closest('button')?.id || under?.className || under?.tagName,
+        turn: document.getElementById('turn-indicator')?.textContent.trim(),
+        recentLog: document.getElementById('log-messages')?.innerText.slice(0, 450)
+      };
+    }));
     pageErrors.push(err.toString());
     process.exitCode = 1;
   } finally {
