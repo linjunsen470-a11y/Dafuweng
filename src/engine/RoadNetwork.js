@@ -44,7 +44,7 @@ function forkArrow(direction) {
     x - dx * .36 + dz * .40, .268, z - dz * .36 - dx * .40,
     x - dx * .36 - dz * .40, .268, z - dz * .36 + dx * .40
   ], 3));
-  const arrow = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: '#e64917', side: THREE.DoubleSide }));
+  const arrow = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false }));
   arrow.userData.forkDirection = direction;
   return arrow;
 }
@@ -105,8 +105,8 @@ export function createRoadNetwork(map) {
     });
   }
   if (!count) for (const layer of layers) layer.material.dispose();
-  addPathFlowGuides(group, map, width);
   for (const direction of harborForkDirections(map)) group.add(forkArrow(direction));
+  addPathFlowGuides(group, map, width);
   group.userData.segmentCount = group.userData.detailCount = count;
   return group;
 }

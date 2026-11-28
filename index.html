@@ -35,7 +35,7 @@
 
       <div class="setup-map-showcase" aria-live="polite">
         <div class="setup-map-copy">
-          <span class="setup-map-icon" id="setup-map-icon" aria-hidden="true">🌊</span>
+          <canvas class="setup-map-print" id="setup-map-icon" width="260" height="170" aria-hidden="true"></canvas>
           <div>
             <h2 id="setup-map-name">山海都市岛</h2>
             <p id="setup-map-description">穿越蓝湾、榕城、星河与云顶，争夺旗舰群岛的财富王冠。</p>
@@ -152,6 +152,7 @@
         <button id="btn-news-menu" data-label="城市新闻" class="icon-btn" aria-label="城市新闻">📰</button>
         <button id="btn-rotate-left" data-label="左转" class="icon-btn" title="视角左转45度" aria-label="视角左转45度">↶</button>
         <button id="btn-rotate-right" data-label="右转" class="icon-btn" title="视角右转45度" aria-label="视角右转45度">↷</button>
+        <button id="btn-open-atlas" data-label="街区图" class="icon-btn" aria-label="打开街区图" aria-controls="minimap-panel" aria-expanded="false">🗺️</button>
         <button id="btn-follow-view" data-label="跟随玩家" class="icon-btn" title="跟随当前玩家" aria-label="跟随当前玩家">🎯</button>
         <button id="btn-reset-view" data-label="视角复位" class="icon-btn" title="复位3D视角" aria-label="复位3D视角">🎥</button>
         <button id="btn-weather" data-label="天气" class="icon-btn atmosphere-btn" title="切换天气：晴朗" aria-label="切换天气">☀️</button>
@@ -169,6 +170,7 @@
     <section id="minimap-panel" class="minimap-panel" aria-label="地图导航">
       <div class="minimap-header">
         <span>地图导航</span>
+        <small class="minimap-hint">点图定位</small>
         <button id="btn-toggle-minimap" class="minimap-toggle" title="折叠小地图" aria-label="折叠小地图">−</button>
       </div>
       <canvas id="minimap-canvas" width="260" height="170"></canvas>

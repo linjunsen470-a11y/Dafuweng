@@ -1,5 +1,6 @@
-import {quayRoutes} from '../game/QuayRoutes.js';
-import { COLOR_GROUPS, TileType, isPropertyTile } from '../game/BoardData.js';
+import { ATLAS_WIDTH, ATLAS_HEIGHT, atlasProjection, atlasExitPins, paintMapAtlas } from './MapAtlas.js';
+import { routeChoiceColor } from '../game/QuayRoutes.js';
+import { isPropertyTile } from '../game/BoardData.js';
 
 export class MinimapUI {
   constructor(scene3D, gameState) {
@@ -7,6 +8,18 @@ export class MinimapUI {
     this.gameState = gameState;
     this.panel = document.getElementById('minimap-panel');
     this.canvas = document.getElementById('minimap-canvas');
+    this.openButton = document.getElementById('btn-open-atlas');
+    this.foldButton = document.getElementById('btn-toggle-minimap');
+    this.openButton?.addEventListener('click', () => {
+      this.setExpanded(true);
+      this.foldButton?.focus();
+    });
+    this.panel?.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && this.panel.classList.contains('atlas-open')) {
+        event.stopPropagation();
+        this.setExpanded(false, true);
+      }
+    });
     this.ctx = this.canvas?.getContext('2d');
     this.mapDefinition = null;
     this.lastRender = 0;
@@ -24,11 +37,12 @@ export class MinimapUI {
   }
 
   setMap(mapDefinition) {
+    this.setExpanded(false);
     this.mapDefinition = mapDefinition;
     if (this.canvas) this.canvas.dataset.nodeCount = String(mapDefinition?.tiles?.length || 0);
     this.routeChoices = [];
     this.tilesById=new Map((mapDefinition?.tiles || []).map(tile=>[tile.id,tile]));
-    this.bounds=this.getBounds();
+    this.projection = mapDefinition && atlasProjection(mapDefinition);
     const title=this.panel?.querySelector('.minimap-header span');
     if(title)title.textContent=mapDefinition?.name || '地图导航';
     this.backdrop=this.canvas && mapDefinition ? this.drawBackdrop() : null;
@@ -41,116 +55,98 @@ export class MinimapUI {
   }
 
   toggle() {
+    if (this.panel?.classList.contains('atlas-open')) {
+      this.setExpanded(false, true);
+      return;
+    }
     this.panel?.classList.toggle('minimized');
+    this.updateFoldLabel();
   }
 
-  getBounds() {
-    if (this.mapDefinition?.bounds) return this.mapDefinition.bounds;
-    const positions = this.mapDefinition?.tiles.map(tile => tile.position).filter(Boolean) || [];
-    return {
-      minX: Math.min(...positions.map(position => position.x), -20),
-      maxX: Math.max(...positions.map(position => position.x), 20),
-      minZ: Math.min(...positions.map(position => position.z), -20),
-      maxZ: Math.max(...positions.map(position => position.z), 20)
-    };
+  setExpanded(expanded, restoreFocus = false) {
+    this.panel?.classList.toggle('atlas-open', expanded);
+    this.openButton?.setAttribute('aria-expanded', String(expanded));
+    this.updateFoldLabel();
+    if (restoreFocus) document.getElementById('btn-mobile-tools')?.focus();
+  }
+
+  updateFoldLabel() {
+    if (!this.foldButton) return;
+    const open = this.panel.classList.contains('atlas-open');
+    const folded = this.panel.classList.contains('minimized');
+    const label = open ? '关闭街区图' : folded ? '展开小地图' : '折叠小地图';
+    this.foldButton.textContent = open ? '×' : folded ? '+' : '−';
+    this.foldButton.title = label;
+    this.foldButton.setAttribute('aria-label', label);
   }
 
   project(position) {
-    const bounds = this.bounds || this.getBounds();
-    const padding = 12;
-    return {
-      x: padding + ((position.x - bounds.minX) / (bounds.maxX - bounds.minX || 1)) * (this.canvas.width - padding * 2),
-      y: padding + ((position.z - bounds.minZ) / (bounds.maxZ - bounds.minZ || 1)) * (this.canvas.height - padding * 2)
-    };
+    return this.projection.project(position);
   }
 
   unproject(x, y) {
-    const bounds = this.bounds || this.getBounds();
-    const padding = 12;
-    return {
-      x: bounds.minX + ((x - padding) / (this.canvas.width - padding * 2)) * (bounds.maxX - bounds.minX),
-      z: bounds.minZ + ((y - padding) / (this.canvas.height - padding * 2)) * (bounds.maxZ - bounds.minZ)
-    };
+    return this.projection.unproject(x, y);
   }
 
   handlePointer(event) {
     if (!this.canvas || !this.mapDefinition) return;
     const rect = this.canvas.getBoundingClientRect();
-    const x = (event.clientX - rect.left) * (this.canvas.width / rect.width);
-    const y = (event.clientY - rect.top) * (this.canvas.height / rect.height);
+    const x = (event.clientX - rect.left) * (ATLAS_WIDTH / rect.width);
+    const y = (event.clientY - rect.top) * (ATLAS_HEIGHT / rect.height);
     const point = this.unproject(x, y);
     this.scene3D.panToMapPoint(point.x, point.z);
+    if (this.panel?.classList.contains('atlas-open')) this.setExpanded(false, true);
   }
 
   // Cache the printed map. Only ownership, route choices and pawns change during a turn.
   drawBackdrop() {
-    const paper=document.createElement('canvas');
-    paper.width=this.canvas.width;paper.height=this.canvas.height;
-    const ctx=paper.getContext('2d');
-    const [margin,land]=({
-      'grand-bay':['#99c9c4','#dfd19c'], 'island-fork':['#9acbc8','#dccc9b'],
-      'city-loop':['#d9cabc','#eee1c9'], 'taiwan-loop':['#a4c7af','#e0d49c'],
-      'fortune-crossroads':['#afc8a3','#e2d4a1']
-    })[this.mapDefinition.id] || ['#c9ceae','#e5d7ac'];
-    ctx.fillStyle=margin;ctx.fillRect(0,0,paper.width,paper.height);
-    const visited=new Set();
-    let tile=this.mapDefinition.tiles[0];
-    ctx.beginPath();
-    while(tile && !visited.has(tile.id)){
-      const p=this.project(tile.position);
-      if(visited.size)ctx.lineTo(p.x,p.y);else ctx.moveTo(p.x,p.y);
-      visited.add(tile.id);tile=this.tilesById.get(tile.next?.[0]);
-    }
-    ctx.closePath();ctx.fillStyle=land;ctx.fill();
-    ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();
-    for(const t of this.mapDefinition.tiles){
-      const a=this.project(t.position);
-      for(const id of t.next || []){
-        const next=this.tilesById.get(id);
-        if(!next)continue;
-        const b=this.project(next.position);ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);
-      }
-    }
-    ctx.lineWidth=7;ctx.strokeStyle='#656153';ctx.stroke();
-    ctx.lineWidth=3.5;ctx.strokeStyle='#fff0c6';ctx.stroke();
-    if (this.mapDefinition.id === 'grand-bay') {
-      for (const {ids,color} of Object.values(quayRoutes)) {
-        ctx.strokeStyle=color;
-        ctx.lineWidth=4;
-        ctx.beginPath();
-        ids.forEach((id,index)=>{
-          const point=this.project(this.tilesById.get(id).position);
-          if(index===0)ctx.moveTo(point.x,point.y);
-          else ctx.lineTo(point.x,point.y);
-        });
-        ctx.stroke();
-      }
-      const join=this.project(this.mapDefinition.tiles[24].position);
-      ctx.strokeStyle='#ffdf8f';
-      ctx.lineWidth=2;
-      ctx.beginPath();ctx.arc(join.x,join.y,6,0,Math.PI*2);ctx.stroke();
-    }
-
+    const paper = document.createElement('canvas');
+    paper.width = this.canvas.width;
+    paper.height = this.canvas.height;
+    paintMapAtlas(paper, this.mapDefinition, this.projection);
     return paper;
+  }
+
+  drawClosedRoutes(ctx) {
+    for (const [fromId, allowed] of this.gameState.mapRuntime?.edgeOverrides || []) {
+      const from = this.tilesById.get(fromId);
+      if (!from) continue;
+      const a = this.project(from.position);
+      for (const id of from.next) {
+        const to = this.tilesById.get(id);
+        if (!to || allowed.includes(id)) continue;
+        const b = this.project(to.position);
+        ctx.save();
+        ctx.translate(a.x + (b.x - a.x) * .62, a.y + (b.y - a.y) * .62);
+        ctx.rotate(Math.atan2(b.y - a.y, b.x - a.x));
+        ctx.fillStyle = '#873b30';
+        ctx.fillRect(-1.8, -4.5, 3.6, 9);
+        ctx.fillStyle = '#fff2d4';
+        ctx.fillRect(-1, -1.8, 2, 3.6);
+        ctx.restore();
+      }
+    }
   }
 
   render() {
     if(!this.ctx || !this.backdrop || !this.mapDefinition)return;
     const ctx=this.ctx;
     ctx.drawImage(this.backdrop,0,0);
-    const choiceSet = new Set(this.routeChoices);
-    this.mapDefinition.tiles.forEach(tile => {
-      const point = this.project(tile.position);
+    ctx.save();
+    ctx.scale(this.canvas.width / ATLAS_WIDTH, this.canvas.height / ATLAS_HEIGHT);
+    this.drawClosedRoutes(ctx);
+    for (const tile of this.mapDefinition.tiles) {
+      if (!isPropertyTile(tile)) continue;
       const property = this.gameState.propertyManager?.getProperty(tile.id);
-      const owner = property?.owner === null || property?.owner === undefined ? null : this.gameState.players[property.owner];
-      ctx.beginPath();
-      ctx.arc(point.x, point.y, choiceSet.has(tile.id) ? 7 : isPropertyTile(tile) ? 3.6 : 2.4, 0, Math.PI * 2);
-      ctx.fillStyle = choiceSet.has(tile.id)
-        ? '#12747a'
-        : owner?.color || COLOR_GROUPS[tile.group]?.color || (tile.type === TileType.ROAD ? '#adb7c2' : '#ffd166');
-      ctx.fill();
-    });
-
+      const owner = this.gameState.players[property?.owner];
+      if (!owner) continue;
+      const { x, y } = this.project(tile.position);
+      ctx.fillStyle = owner.color;
+      ctx.fillRect(x - 2.8, y - 2.8, 5.6, 5.6);
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = '#574533';
+      ctx.strokeRect(x - 2.8, y - 2.8, 5.6, 5.6);
+    }
     const current=this.gameState.currentPlayerIndex;
     const players=this.gameState.players || [];
     [...players.filter(p=>p.id!==current),...players.filter(p=>p.id===current)].forEach(player => {
@@ -167,5 +163,32 @@ export class MinimapUI {
       ctx.stroke();
       if(player.id===current){ctx.beginPath();ctx.arc(point.x,point.y,10,0,Math.PI*2);ctx.strokeStyle='#573c35';ctx.lineWidth=2;ctx.stroke();}
     });
+    const from = this.tilesById.get(players[current]?.currentTile);
+    if (from && this.routeChoices.length) {
+      const options = this.routeChoices.filter(id => this.tilesById.has(id));
+      const exits = options.map(id => this.project(this.tilesById.get(id).position));
+      const pins = atlasExitPins(this.project(from.position), exits);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = 'bold 10px sans-serif';
+      pins.forEach(({ center, target }, index) => {
+        const color = routeChoiceColor(this.mapDefinition.id, from.id, options[index], index);
+        ctx.beginPath();
+        ctx.moveTo(target.x, target.y);
+        ctx.lineTo(center.x, center.y);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(center.x, center.y, 6.2, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.strokeStyle = '#fff4ce';
+        ctx.stroke();
+        ctx.fillStyle = '#fff9ec';
+        ctx.fillText(String(index + 1), center.x, center.y + .4);
+      });
+    }
+    ctx.restore();
   }
 }

@@ -1,26 +1,28 @@
 import { PLAYER_PROFILES } from '../game/BoardData.js';
 import { CHARACTER_VOICES } from '../game/CharacterReactions.js';
+import { getMapDefinition } from '../game/MapData.js';
+import { paintMapAtlas, ATLAS_WIDTH, ATLAS_HEIGHT } from './MapAtlas.js';
 import { cityPortrait } from './CityPortrait.js';
 
 const SETUP_MAP_PRESENTATION = {
   'grand-bay': {
-    icon: '🌊', name: '山海都市岛', description: '穿越蓝湾、榕城、星河与云顶，争夺旗舰群岛的财富王冠。',
+    name: '山海都市岛', description: '穿越蓝湾、榕城、星河与云顶，争夺旗舰群岛的财富王冠。',
     stats: [['120', '格棋盘'], ['4', '大区域'], ['旗舰', '难度']]
   },
   'fortune-crossroads': {
-    icon: '🍀', name: '福星岔路岛', description: '在多条财富捷径之间权衡风险，用路线选择扭转每一轮局势。',
+    name: '福星岔路岛', description: '在多条财富捷径之间权衡风险，用路线选择扭转每一轮局势。',
     stats: [['32', '格棋盘'], ['多线', '岔路'], ['经典', '难度']]
   },
   'city-loop': {
-    icon: '🌃', name: '霓虹财富城', description: '环绕不夜金融城高速周转，让地产连锁与股市波动彼此放大。',
+    name: '霓虹财富城', description: '环绕不夜金融城高速周转，让地产连锁与股市波动彼此放大。',
     stats: [['32', '格棋盘'], ['都市', '环线'], ['激进', '节奏']]
   },
   'island-fork': {
-    icon: '🏝️', name: '潮汐宝藏岛', description: '沿双岔海岸搜寻机会，在潮汐般变化的路线中抢占黄金地段。',
+    name: '潮汐宝藏岛', description: '沿双岔海岸搜寻机会，在潮汐般变化的路线中抢占黄金地段。',
     stats: [['32', '格棋盘'], ['双岔', '路线'], ['探索', '节奏']]
   },
   'taiwan-loop': {
-    icon: '🚂', name: '宝岛环岛图', description: '乘环岛路线串联城市与港湾，以稳定经营完成一场长线财富旅行。',
+    name: '宝岛环岛图', description: '乘环岛路线串联城市与港湾，以稳定经营完成一场长线财富旅行。',
     stats: [['40', '格棋盘'], ['环岛', '路线'], ['均衡', '难度']]
   }
 };
@@ -59,8 +61,14 @@ export class SetupScreenUI {
       actions.cash(Number(button.dataset.cash));
     });
     const maps = document.getElementById('map-cards');
+    this.mapPrints = new Map();
     maps.innerHTML = Object.entries(SETUP_MAP_PRESENTATION).map(([id, map]) =>
-      `<button data-map="${id}"><i>${map.icon}</i><b>${map.name}</b><small>${map.stats[1].join(' ')}</small></button>`).join('');
+      `<button data-map="${id}"><canvas aria-hidden="true" width="${ATLAS_WIDTH}" height="${ATLAS_HEIGHT}"></canvas><b>${map.name}</b><small>${map.stats[1].join(' ')}</small></button>`).join('');
+    for (const button of maps.querySelectorAll('[data-map]')) {
+      const paper = button.querySelector('canvas');
+      paintMapAtlas(paper, getMapDefinition(button.dataset.map));
+      this.mapPrints.set(button.dataset.map, paper);
+    }
     maps.onclick = event => {
       const button = event.target.closest('[data-map]');
       if (button) { this.map.value = button.dataset.map; this.update(); }
@@ -118,7 +126,13 @@ export class SetupScreenUI {
     const map = SETUP_MAP_PRESENTATION[this.map.value];
     document.querySelectorAll('[data-map]').forEach(button =>
       button.setAttribute('aria-pressed', String(button.dataset.map === this.map.value)));
-    for (const key of ['name', 'description', 'icon']) document.getElementById('setup-map-' + key).textContent = map[key];
+    for (const key of ['name', 'description']) document.getElementById('setup-map-' + key).textContent = map[key];
+    const preview = document.getElementById('setup-map-icon');
+    if (preview.dataset.mapPreview !== this.map.value) {
+      const print = this.mapPrints.get(this.map.value);
+      preview.getContext('2d')?.drawImage(print, 0, 0, preview.width, preview.height);
+      preview.dataset.mapPreview = this.map.value;
+    }
     document.getElementById('setup-map-stats').innerHTML = map.stats.map(([v,l]) => `<span><b>${v}</b> ${l}</span>`).join('');
     const selects = this.seats.querySelectorAll('.player-profile-select');
     const profile = PLAYER_PROFILES.find(p => p.id === Number(selects[this.active].value));

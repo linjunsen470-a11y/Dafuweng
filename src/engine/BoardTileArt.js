@@ -68,73 +68,29 @@ function drawHouseGlyph(ctx, cx, cy, scale, fill, stroke, isBig) {
   ctx.restore();
 }
 
+// A numbered milestone stays neutral when a player reverses or a junction locks.
 function drawRoadMedallion(ctx, tileData) {
-  // Sunny Richman-4 ceramic stepping stone with bold sunset-orange forward chevrons.
   ctx.save();
-  // Warm drop shadow
-  ctx.beginPath();
-  ctx.arc(192, 198, 126, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(92, 54, 18, 0.34)';
+  drawRoundedRect(ctx, 97, 136, 190, 122, 49);
+  ctx.fillStyle = '#896749';
   ctx.fill();
-
-  // Outer warm terracotta-gold rim
-  ctx.beginPath();
-  ctx.arc(192, 190, 122, 0, Math.PI * 2);
-  ctx.fillStyle = '#e07a32';
+  drawRoundedRect(ctx, 97, 129, 190, 118, 49);
+  ctx.fillStyle = '#d7ab6a';
   ctx.fill();
-  ctx.lineWidth = 10;
-  ctx.strokeStyle = '#fff5d6';
-  ctx.stroke();
-
-  // Inner sunlit ivory ceramic pad
-  ctx.beginPath();
-  ctx.arc(192, 190, 102, 0, Math.PI * 2);
-  const padGrad = ctx.createRadialGradient(170, 152, 14, 192, 190, 106);
-  padGrad.addColorStop(0, '#fffef5');
-  padGrad.addColorStop(0.68, '#ffefc8');
-  padGrad.addColorStop(1, '#f0ce8c');
-  ctx.fillStyle = padGrad;
+  drawRoundedRect(ctx, 103, 135, 178, 103, 43);
+  ctx.fillStyle = '#fff1cf';
   ctx.fill();
-
-  // Glossy specular crescent
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(192, 190, 96, 0, Math.PI * 2);
-  ctx.clip();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
-  ctx.beginPath();
-  ctx.ellipse(192, 118, 86, 36, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-
-  // Crisp double forward chevron (canvas +Y maps to +Z forward on BoxGeometry top face)
-  const drawChevron = (tipY) => {
-    ctx.beginPath();
-    ctx.moveTo(192, tipY);
-    ctx.lineTo(246, tipY - 48);
-    ctx.lineTo(218, tipY - 48);
-    ctx.lineTo(192, tipY - 24);
-    ctx.lineTo(166, tipY - 48);
-    ctx.lineTo(138, tipY - 48);
-    ctx.closePath();
-    ctx.lineWidth = 7;
-    ctx.strokeStyle = '#fff9e6';
-    ctx.stroke();
-    ctx.fillStyle = '#e65100';
-    ctx.fill();
-  };
-  drawChevron(264);
-  drawChevron(218);
-
-  // Tile number pill at top
-  drawRoundedRect(ctx, 144, 104, 96, 40, 20);
-  ctx.fillStyle = '#7c3f12';
-  ctx.fill();
-  ctx.font = '900 28px "Outfit", sans-serif';
+  ctx.fillStyle = '#725235';
+  ctx.font = 'bold 65px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#fff8dc';
-  ctx.fillText(String(tileData.id), 192, 125);
+  ctx.fillText(String(tileData.id), 192, 188);
+  for (const x of [118, 266]) {
+    ctx.beginPath();
+    ctx.arc(x, 186, 5, 0, 2 * Math.PI);
+    ctx.fillStyle = '#bd945e';
+    ctx.fill();
+  }
   ctx.restore();
 }
 

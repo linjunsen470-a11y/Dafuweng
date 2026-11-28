@@ -40,7 +40,17 @@
 #character-roster i { width:100%; aspect-ratio:1.2; border-radius:6px; background-color:var(--portrait-color); }
 #character-roster [aria-pressed=true],#map-cards [aria-pressed=true] { background:var(--honey); outline:2px solid #a85c27; outline-offset:-2px; }
 #map-cards { grid-template-columns:repeat(5,minmax(0,1fr)); }
-#map-cards i { font:normal 21px/1.1 sans-serif; }
+#map-cards canvas {
+  display:block; width:100%; height:auto; border-radius:5px;
+}
+#setup-screen .setup-map-copy {
+  display:grid; grid-template-columns:minmax(140px,48%) minmax(0,1fr); gap:14px;
+  align-items:center; padding:10px 14px;
+}
+.setup-map-print {
+  display:block; width:100%; height:auto; border:1px solid #b69d74;
+  border-radius:8px; background:#f8edcf;
+}
 #map-cards small { color:var(--muted-ink); }
 .lobby-advanced { border-top:1px solid var(--rule); }
 .lobby-advanced summary { padding:8px 0; font-weight:bold; }
@@ -55,7 +65,7 @@
   #setup-screen .setup-title-stage { min-height:0; padding:8px 6px 14px; gap:10px; }
   #setup-screen .logo-area h1 { font-size:40px; }
   #setup-screen .setup-map-showcase { width:100%; max-width:650px; }
-  #setup-screen .setup-map-copy { padding:6px 12px; }
+  #setup-screen .setup-map-copy { grid-template-columns:minmax(88px,30%) minmax(0,1fr); gap:10px; padding:6px 10px; }
   #setup-screen .setup-map-stats { display:none; }
   #setup-screen .setup-box { max-height:none; overflow:visible; padding:12px; gap:10px; transform:none; animation:none; }
   #setup-screen .setup-actions { position:fixed; bottom:0; left:0; right:0; padding:6px 12px max(6px,env(safe-area-inset-bottom)); z-index:4; background:var(--cream); }

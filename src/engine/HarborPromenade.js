@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { surfaceTime } from './BoardSurfaceArt.js';
+import { createQuayRainGarden } from './TidalLandscape.js';
 
 // Static fittings are instanced by material; the walk stays behind the numbered lots.
 export function createHarborPromenade() {
   const group = new THREE.Group();
   group.name = 'bay-promenade';
+  group.add(createQuayRainGarden());
   const batches = new Map();
   const stone = '#dfcfa9', rail = '#447e76', timber = '#a76543';
   function place(color,x,y,z,w,h,d) {
