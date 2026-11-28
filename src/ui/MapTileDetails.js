@@ -97,6 +97,11 @@ export function describeMapTile(state, engine, id) {
     const remaining = Number.isFinite(road.expiresRound) ? ` · 剩余 ${Math.max(0, road.expiresRound - state.round)} 轮` : '';
     hazards.push('⏱️ 定时炸弹：进入会附身' + remaining);
   }
+  if (road?.type === 'GIFT_BOX') hazards.push('🎁 道具包裹 · 经过时随机补给一种仍有空位的道具');
+  if (road?.type === 'COUPON_CHEST') hazards.push('🎟️ 点券箱 · 经过可领取商店点券');
+  if (road?.type === 'DOG') hazards.push(visitor.vehicle === 'WALK'
+    ? '🐕 流浪机械犬 · 步行经过会被截停，有住院风险'
+    : '🐕 流浪机械犬 · 你有载具，可以直接驶过');
   const links = state.mapRuntime.getNextOptions(id, visitor.direction || 1)
     .map(next => ({ id: next, name: state.getTile(next)?.name || `${next}号格` }));
   return {

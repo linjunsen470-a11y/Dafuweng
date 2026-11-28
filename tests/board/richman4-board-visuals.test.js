@@ -3,19 +3,22 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { addPathFlowGuides, createStreetLinkRibbon } from '../../src/engine/BoardPathVisuals.js';
 import { createRichTileMaterial } from '../../src/engine/BoardTileArt.js';
-import { createOwnerBasePlatform } from '../../src/engine/PropertyBadges.js';
+import { createOwnerBasePlatform, createPropertyBadgeSprite } from '../../src/engine/PropertyBadges.js';
 import { buildRichPropertyStructure, buildRichVacantLot, decorateOriginalBuilding } from '../../src/engine/PropertyBuildings.js';
 import { GRAND_BAY_MAP } from '../../src/game/GrandMapData.js';
 import { CITY_LOOP_MAP } from '../../src/game/MapData.js';
+import { BUILDINGS } from '../../src/game/ContentRegistry.js';
+import { pickBoardTarget } from '../../src/ui/BoardTarget.js';
+import { BoardBuilder } from '../../src/engine/BoardBuilder.js';
 
-function stubCanvas2D() {
+function stubCanvas2D(fillText = () => {}) {
   const noop = () => {};
   const grad = { addColorStop: vi.fn() };
   const ctx = {
     fillStyle: '', strokeStyle: '', lineWidth: 1, textAlign: '', textBaseline: '', font: '',
     fillRect: noop, strokeRect: noop, beginPath: noop, closePath: noop, moveTo: noop, lineTo: noop,
     arc: noop, ellipse: noop, roundRect: noop, rect: noop, fill: noop, stroke: noop, clip: noop,
-    save: noop, restore: noop, translate: noop, scale: noop, fillText: noop, strokeText: noop,
+    save: noop, restore: noop, translate: noop, scale: noop, fillText, strokeText: noop,
     createLinearGradient: () => grad, createRadialGradient: () => grad
   };
   return vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx);
@@ -132,6 +135,116 @@ describe('Richman 4 board path, tile art, and property building visuals', () => 
       let badge = null;
       group.traverse(node => { if (node.userData?.isPropertyBadge) badge = node; });
       expect(badge).toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('fits a single night-window mesh to all four sides of the recessed villa floor', () => {
+    const spy = stubCanvas2D();
+    try {
+      const villa = buildRichPropertyStructure({ level: 2, ownerColor: '#f08064' });
+      const windows = villa.children.filter(mesh => mesh.userData.isWindow);
+      expect(windows).toHaveLength(1);
+      villa.updateMatrixWorld(true);
+      const walls = villa.children.filter(mesh => mesh.isMesh && mesh !== windows[0]);
+      for (const sign of [-1, 1]) {
+        for (const [normal, origin] of [
+          [[sign, 0, 0], [sign * 3, 2.20, -0.08 + 2.02 * 0.28]],
+          [[0, 0, sign], [2.12 * 0.28, 2.20, sign * 3]]
+        ]) {
+          const ray = new THREE.Raycaster(new THREE.Vector3(...origin), new THREE.Vector3(...normal).negate());
+          const [pane] = ray.intersectObject(windows[0]);
+          const [wall] = ray.intersectObjects(walls);
+          expect(wall.distance - pane.distance).toBeCloseTo(0.03, 4);
+        }
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('uses the current light for first construction, upgrades and asynchronous model refreshes', () => {
+    const spy = stubCanvas2D();
+    const board = Object.assign(Object.create(BoardBuilder.prototype), {
+      scene3D: { scene: new THREE.Scene(), timeOfDay: 'DAY' },
+      tilePositions: [new THREE.Vector3()], vacantLotMeshes: new Map(), buildingMeshes: new Map(), tileMeshes: []
+    });
+    const build = (level, refresh = false) => board.updateBuildingMesh(0, level, '#ff8657', 'RESIDENTIAL', refresh);
+    const expectLight = (windowIntensity, ownerIntensity) => {
+      const group = board.buildingMeshes.get(0);
+      // Traverse nested structures: both the property and its base are children of the lot.
+      const parts = [];
+      group.traverse(mesh => parts.push(mesh));
+      expect(parts.find(mesh => mesh.userData.isWindow).material.emissiveIntensity).toBe(windowIntensity);
+      expect(parts.find(mesh => mesh.userData.isOwnerLight).material.emissiveIntensity).toBe(ownerIntensity);
+    };
+    document.documentElement.classList.add('reduce-motion');
+    try {
+      build(1);
+      expectLight(0.35, 0.16);
+      board.scene3D.timeOfDay = 'SUNSET';
+      board.setNightMode(true);
+      expectLight(1.6, 0.85);
+      build(2);
+      expectLight(1.6, 0.85);
+      board.clearDynamicMap();
+      board.tilePositions = [new THREE.Vector3()];
+      board.scene3D.timeOfDay = 'NIGHT';
+      build(5);
+      expectLight(1.6, 0.85);
+      const old = board.buildingMeshes.get(0);
+      build(5, true);
+      expect(board.buildingMeshes.get(0)).not.toBe(old);
+      expectLight(1.6, 0.85);
+      board.scene3D.timeOfDay = 'DAY';
+      board.setNightMode(false);
+      expectLight(0.35, 0.16);
+      build(6);
+      expectLight(0.35, 0.16);
+    } finally {
+      board.clearDynamicMap();
+      spy.mockRestore();
+      document.documentElement.classList.remove('reduce-motion');
+    }
+  });
+
+  it('selects the broad observatory silhouette at eight azimuths where the previous narrow mast is clear', () => {
+    const spy = stubCanvas2D();
+    try {
+      const makeBoard = level => {
+        const house = buildRichPropertyStructure({ level, ownerColor: '#ff8155' });
+        house.rotation.y = 0.36;
+        house.updateMatrixWorld(true);
+        return { buildingMeshes: new Map([[14, house]]) };
+      };
+      const mast = makeBoard(5);
+      const observatory = makeBoard(6);
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4;
+        const target = new THREE.Vector3(0.65 * Math.cos(a), 9.25, 0.65 * Math.sin(a));
+        const camera = new THREE.PerspectiveCamera();
+        camera.position.copy(target).add(new THREE.Vector3(-8 * Math.sin(a), 0, 8 * Math.cos(a)));
+        camera.lookAt(target);
+        camera.updateMatrixWorld();
+        const ray = new THREE.Raycaster();
+        ray.setFromCamera(new THREE.Vector2(), camera);
+        expect(pickBoardTarget(ray, mast, null, { players: [] })).toBeNull();
+        expect(pickBoardTarget(ray, observatory, null, { players: [] })?.id).toBe(14);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('labels commercial roofs with the catalogue name and the facility’s own level cap', () => {
+    const draw = vi.fn();
+    const spy = stubCanvas2D(draw);
+    try {
+      for (const { id, name, maxLevel } of BUILDINGS) {
+        createPropertyBadgeSprite('#46665b', maxLevel, id, 3);
+        expect(draw.mock.lastCall[0]).toBe(`${name} ${maxLevel}/${maxLevel}`);
+      }
     } finally {
       spy.mockRestore();
     }

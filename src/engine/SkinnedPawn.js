@@ -32,16 +32,29 @@ export function animateSkin(pawn,reduced) {
   const name=skin.reaction || (pawn.ride?'Ride':pawn.mesh.userData.isMoving?'Walk':'Idle');
   const action=skin.actions.get(name);
   if (name!==skin.name) {
-    skin.actions.get(skin.name)?.fadeOut(.10);
-    action.reset().fadeIn(.10).play();
+    const blend = name === 'Walk' ? .04 : .10;
+    const previous = skin.actions.get(skin.name);
+    if (reduced) previous?.stop();
+    else previous?.fadeOut(blend);
+    action.reset().play();
+    if (!reduced) action.fadeIn(blend);
     skin.name=name;
   }
   const now=performance.now();
   if(reduced){
-    action.time=action.getClip().duration*.35;
+    // Neutral foot contact for reduced motion, including a mid-step toggle.
+    action.time = action.getClip().duration * (name === 'Walk' ? 0 : .35);
     skin.mixer.update(0);
     skin.reaction=null;
-  } else skin.mixer.update(Math.min(.12,(now-skin.last)/1000));
+  } else {
+    // The authored Walk clip spans one full stride. Sample it by tile progress
+    // so the feet stay in step with the board at every playback speed.
+    if (name === 'Walk') {
+      action.paused = true;
+      action.time = (pawn.mesh.userData.stepProgress ?? 0) * action.getClip().duration;
+    }
+    skin.mixer.update(Math.min(.12,(now-skin.last)/1000));
+  }
   skin.last=now;
 }
 

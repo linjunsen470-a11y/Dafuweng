@@ -3,7 +3,7 @@ import { isRestDay } from './game/CalendarRules.js';
 import { bindModelLoading } from './ui/ModelLoadingUI.js';
 import { BoardEffects } from './engine/BoardEffects.js';
 import { createItemPresentation } from './game/CardPresentation.js';
-import {quayRoutes} from './game/QuayRoutes.js';
+import { boardRouteChoices } from './ui/BoardRouteChoices.js';
 import {clinicRoute,showClinicPickup} from './engine/ClinicPickup.js';
 import { bindBoardHover } from './ui/BoardHover.js';
 import { cardManager } from './game/CardManager.js';
@@ -52,7 +52,6 @@ import { ResearchLabUI } from './ui/ResearchLabUI.js';
 import { chooseAILabAction } from './game/ResearchRules.js';
 import { MechanismUI } from './ui/MechanismUI.js';
 import { chooseAIMechanismRoute } from './game/MechanismRules.js';
-import { getRouteChoicePlans } from './game/RouteDecisionRules.js';
 
 class GameController {
   constructor() {
@@ -902,16 +901,8 @@ class GameController {
           ? this.gameState.rng.pick(result.options)
           : curPlayer.isAI
             ? AIPlayer.chooseRoute(curPlayer, result.options, this.gameState, result.remainingSteps)
-          : await this.boardPicker.choose(getRouteChoicePlans(this.gameState,curPlayer,result.options,result.remainingSteps)
-              .map(plan=>{
-                const street=this.gameState.mapId==='grand-bay' && curPlayer.currentTile===12 && quayRoutes[plan.optionId];
-                if(!street)return {id:plan.optionId,label:`${this.gameState.getTile(plan.optionId).name} → ${plan.destinationName} · ${plan.label}`};
-                const outcome=plan.purchasePrice
-                  ? `可购 $${this.gameEngine.getPropertyActionCost(curPlayer,plan.destinationId,'BUY').toLocaleString()}`
-                  : plan.outcome;
-                return {id:plan.optionId,label:street.name,color:street.color,detail:`${plan.destinationName} · ${outcome}`};
-              }),
-              false,this.boardBuilder.tilePositions[curPlayer.currentTile]);
+          : await this.boardPicker.choose(boardRouteChoices(this.gameState, curPlayer, result.options, result.remainingSteps),
+              false, this.boardBuilder.tilePositions[curPlayer.currentTile]);
         if (this.gameState.getCurrentPlayer() !== curPlayer) return;
         result = this.gameEngine.execute({
           type: 'ADVANCE_MOVE',

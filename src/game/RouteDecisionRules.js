@@ -138,7 +138,7 @@ function analyzePath(state, player, path) {
     toll,
     purchasePrice,
     encounters,
-    stoppedEarly: Boolean(stoppingEvent(state, player, destinationId)) && path.length < Number(path.requestedSteps || Infinity),
+    landingStop: stoppingEvent(state, player, destinationId),
     score: Math.round(score)
   };
 }

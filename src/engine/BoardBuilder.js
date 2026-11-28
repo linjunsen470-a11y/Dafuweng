@@ -21,9 +21,10 @@ import { createCrossroadsGarden } from './CrossroadsGarden.js';
 import { createCityGround, createTerraceOrchards } from './CityGround.js';
 import { createHospitalClinic } from './HospitalStreet.js';
 import { createRoadNetwork } from './RoadNetwork.js';
+import { createRoadEncounter } from './RoadEncounters.js';
 import { createStreetLinkRibbon } from './BoardPathVisuals.js';
 import { createRichTileMaterial } from './BoardTileArt.js';
-import { createOwnerBasePlatform } from './PropertyBadges.js';
+import { applyPropertyLighting, createOwnerBasePlatform } from './PropertyBadges.js';
 import { buildRichVacantLot, buildRichPropertyStructure } from './PropertyBuildings.js';
 import { getRichmanTexture } from './RichmanTextures.js';
 import { harborTileStyle } from './HarborBoardStyle.js';
@@ -501,7 +502,7 @@ export class BoardBuilder {
       for (const id of [...this.obstacleMeshes.keys()]) this.setObstacleMesh(id,true);
       for (const id of [...this.mineMeshes.keys()]) this.setMineMesh(id,true);
       for (const [id, mesh] of [...this.roadEntityMeshes]) {
-        if (mesh.userData.entity?.type === 'TIME_BOMB') this.setRoadEntityMesh(id,mesh.userData.entity);
+        if (mesh.userData.entity?.type === 'TIME_BOMB' && !mesh.userData.token) this.setRoadEntityMesh(id,mesh.userData.entity,true);
       }
     }).catch(error => {
       this.scene3D.container.dataset.harborArt = 'fallback';
@@ -1077,14 +1078,7 @@ export class BoardBuilder {
       bulb.material.opacity = enabled ? 1 : 0.75;
       bulb.material.transparent = true;
     });
-    this.buildingMeshes.forEach(group => {
-      group.traverse(child => {
-        if (child.userData?.isWindow) child.material.emissiveIntensity = enabled ? 1.6 : 0.35;
-        if (child.userData?.isOwnerLight) child.material.emissiveIntensity = enabled ? 0.85 : 0.16;
-        if (child.userData?.isOwnerBeacon && !child.userData?.isPropertyBadge) child.material.opacity = enabled ? 1 : .86;
-        if (child.userData?.isBuildingStandee) child.material.color.set(enabled ? '#9aa8c8' : '#ffffff');
-      });
-    });
+    this.buildingMeshes.forEach(group => applyPropertyLighting(group, enabled));
     this.mapEnvironmentGroup?.traverse(child => {
       const materials=Array.isArray(child.material)?child.material:[child.material];
       for(const material of materials) if(material?.userData.districtWindow) {
@@ -1164,6 +1158,7 @@ export class BoardBuilder {
     if (structure.userData.rotor) group.userData.rotor = structure.userData.rotor;
     group.add(structure);
     this.addBuildingOwnerLighting(group, ownerColor, tile?.large);
+    applyPropertyLighting(group, this.scene3D.timeOfDay !== 'DAY');
 
     this.scene3D.scene.add(group);
     this.buildingMeshes.set(tileIndex, group);
@@ -1306,9 +1301,9 @@ export class BoardBuilder {
     this.mineMeshes.set(tileIndex, group);
   }
 
-  setRoadEntityMesh(tileIndex, entity = null) {
+  setRoadEntityMesh(tileIndex, entity = null, refresh = false) {
     const previous = this.roadEntityMeshes.get(tileIndex);
-    if (entity?.type === 'TIME_BOMB' && previous?.userData.token && previous.userData.entity.id === entity.id) {
+    if (!refresh && previous && previous.userData.entity.type === entity?.type) {
       previous.userData.entity = entity;
       return;
     }
@@ -1320,34 +1315,11 @@ export class BoardBuilder {
     if (!entity || ['BARRIER', 'MINE'].includes(entity.type)) return;
     const tilePos = this.tilePositions[tileIndex];
     if (!tilePos) return;
-    if (entity.type === 'TIME_BOMB') {
-      const token = this.createRoadToken('timer',tilePos);
-      if (token) {
-        token.userData.entity = entity;
-        this.scene3D.scene.add(token);
-        this.roadEntityMeshes.set(tileIndex,token);
-        return;
-      }
-    }
-    const palettes = {
-      TIME_BOMB: ['#111827', '#f59e0b'], GIFT_BOX: ['#ef4444', '#fde047'],
-      COUPON_CHEST: ['#7c3aed', '#fbbf24'], DOG: ['#92400e', '#fef3c7'],
-      GOD: ['#38bdf8', '#ffffff'], NPC: ['#14b8a6', '#ccfbf1']
-    };
-    const [primary, accent] = palettes[entity.type] || ['#64748b', '#f8fafc'];
-    const group = new THREE.Group();
-    group.position.set(tilePos.x + 0.9, tilePos.y + 0.55, tilePos.z + 0.9);
-    const body = new THREE.Mesh(
-      entity.type === 'TIME_BOMB' ? new THREE.SphereGeometry(0.45, 14, 12) : new THREE.BoxGeometry(0.8, 0.8, 0.8),
-      new THREE.MeshStandardMaterial({ color: primary, roughness: 0.35, emissive: accent, emissiveIntensity: 0.12 })
-    );
-    body.position.y = 0.4;
-    body.castShadow = true;
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.45, 8), new THREE.MeshBasicMaterial({ color: accent }));
-    cap.position.y = 1.0;
-    group.add(body, cap);
-    this.scene3D.scene.add(group);
-    group.userData.entity = entity;
-    this.roadEntityMeshes.set(tileIndex, group);
+    const timer = entity.type === 'TIME_BOMB' && this.createRoadToken('timer', tilePos);
+    const marker = timer || createRoadEncounter(entity.type);
+    if (!timer) marker.position.set(tilePos.x + .68, tilePos.y + .18, tilePos.z + .68);
+    this.scene3D.scene.add(marker);
+    marker.userData.entity = entity;
+    this.roadEntityMeshes.set(tileIndex, marker);
   }
 }

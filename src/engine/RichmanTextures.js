@@ -9,7 +9,6 @@ const TEXTURE_FILES = {
   tower: 'assets/board/facade_tower.jpg'
 };
 
-const cache = new Map();
 const variantsByKind = new Map();
 let loader = null;
 
@@ -44,54 +43,36 @@ function createFallbackTexture(kind) {
   return tex;
 }
 
-// Loads and caches hand-painted Richman-4 board & architecture textures with safe test fallback.
+// A material may render (or clone its repeat variant) before the JPEG has downloaded.
 export function getRichmanTexture(kind, repeatX = 1, repeatY = 1) {
-  const key = `${kind}|${repeatX}|${repeatY}`;
-  if (cache.has(key)) return cache.get(key);
+  let variants = variantsByKind.get(kind);
+  if (!variants) {
+    const base = createFallbackTexture(kind);
+    base.anisotropy = 4;
+    variants = new Map([['1|1', base]]);
+    variantsByKind.set(kind, variants);
 
-  const path = TEXTURE_FILES[kind];
-  const baseKey = `${kind}|base`;
-  let base = cache.get(baseKey);
-  if (!base) {
+    const path = TEXTURE_FILES[kind];
     const isTest = Boolean(globalThis.__VITEST__ || globalThis.process?.env?.VITEST);
-    const canLoadImage = typeof window !== 'undefined' && typeof Image !== 'undefined' && !isTest;
-    if (path && canLoadImage) {
-      loader ??= new THREE.TextureLoader();
-      const baseUrl = import.meta?.env?.BASE_URL || '/';
-      base = loader.load(`${baseUrl}${path}`, loaded => {
-        loaded.colorSpace = THREE.SRGBColorSpace;
-        loaded.needsUpdate = true;
-        for (const variant of variantsByKind.get(kind) || []) {
-          variant.image = loaded.image;
-          variant.needsUpdate = true;
+    if (path && base.isCanvasTexture && typeof Image !== 'undefined' && !isTest) {
+      loader ??= new THREE.ImageLoader();
+      loader.load((import.meta.env?.BASE_URL || '/') + path, image => {
+        const source = new THREE.Source(image);
+        for (const texture of variants.values()) {
+          // WebGL2 cannot grow the GPU storage allocated for the small placeholder.
+          texture.dispose();
+          texture.source = source;
+          texture.needsUpdate = true;
         }
       });
-      base.colorSpace = THREE.SRGBColorSpace;
-      base.wrapS = base.wrapT = THREE.RepeatWrapping;
-      base.anisotropy = 4;
-      base.userData.sharedBoardTexture = true;
-    } else {
-      base = createFallbackTexture(kind);
     }
-    cache.set(baseKey, base);
   }
 
-  if (repeatX === 1 && repeatY === 1) {
-    cache.set(key, base);
-    return base;
+  const key = `${repeatX}|${repeatY}`;
+  if (!variants.has(key)) {
+    const variant = variants.get('1|1').clone();
+    variant.repeat.set(repeatX, repeatY);
+    variants.set(key, variant);
   }
-  const variant = base.clone();
-  variant.wrapS = variant.wrapT = THREE.RepeatWrapping;
-  variant.repeat.set(repeatX, repeatY);
-  variant.colorSpace = THREE.SRGBColorSpace;
-  variant.anisotropy = 4;
-  variant.userData.sharedBoardTexture = true;
-  if (base.image) {
-    variant.image = base.image;
-    variant.needsUpdate = true;
-  }
-  if (!variantsByKind.has(kind)) variantsByKind.set(kind, []);
-  variantsByKind.get(kind).push(variant);
-  cache.set(key, variant);
-  return variant;
+  return variants.get(key);
 }

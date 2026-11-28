@@ -56,6 +56,18 @@
 .onboarding-guide [data-next] { background:var(--honey); }
 .guide-target { outline:2px dashed #a25a22; outline-offset:1px; }
 @media(min-width:821px) { #tray-cards button:nth-child(n+7) { display:none; } }
+@media(min-width:1200px) {
+  .hud-layer .control-panel {
+    width: max-content;
+    max-width: calc(100vw - 340px);
+    grid-template-columns: minmax(0, auto) auto auto;
+    align-items: center;
+    column-gap: 8px;
+  }
+  .hud-layer .hand-tray { grid-column: auto; }
+  .hand-tray #tray-cards img { height: 36px; }
+  .hud-layer .action-buttons { min-width: 255px; }
+}
 @media(max-width:820px) {
   .hud-layer .top-bar { gap:3px; }
   .hud-layer .world-status { height:34px; width:auto; padding:2px 4px; }
@@ -80,4 +92,28 @@
   #tray-cards { scrollbar-width:none; }
   #tray-cards button { width:48px; }
   #tray-cards img { height:24px; }
+}
+
+.route-target-bar:has(.quay-route-choice) {
+  width: max-content;
+  align-items: stretch;
+}
+.route-target-bar button.quay-route-choice {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  align-content: start;
+}
+.quay-route-choice strong::before {
+  content: attr(data-route-number);
+  display: inline-grid;
+  place-items: center;
+  width: 1.45em;
+  height: 1.45em;
+  margin-inline-end: .32em;
+  color: #fff9e9;
+  background: var(--street-color);
+  border-radius: 50%;
+  font: bold 12px/1 sans-serif;
 }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createPropertyBadgeSprite, createVacantSignboard } from './PropertyBadges.js';
 import { getRichmanTexture } from './RichmanTextures.js';
+import { addFacadeWindows, addTowerCrown } from './ResidentialDetails.js';
 
 function mergeParts(parts) {
   const merged = mergeGeometries(parts);
@@ -16,23 +17,6 @@ function addBox(parent, w, h, d, mat, x, y, z, shadow = true) {
   mesh.receiveShadow = shadow;
   parent.add(mesh);
   return mesh;
-}
-
-function addNightWindows(parent, floors, width, startY, stepY, zFront, mat) {
-  const cols = width >= 2.3 ? [-0.72, 0, 0.72] : [-0.48, 0.48];
-  const parts = [];
-  for (let f = 0; f < floors; f++) {
-    const y = startY + f * stepY;
-    for (const x of cols) {
-      parts.push(
-        new THREE.BoxGeometry(0.28, 0.3, 0.05).translate(x, y, zFront),
-        new THREE.BoxGeometry(0.28, 0.3, 0.05).translate(x, y, -zFront)
-      );
-    }
-  }
-  const mesh = new THREE.Mesh(mergeParts(parts), mat);
-  mesh.userData.isWindow = true;
-  parent.add(mesh);
 }
 
 function addOwnerFlag(parent, ownerColor, x, baseY, z, height = 1.55) {
@@ -105,7 +89,6 @@ export function buildRichVacantLot(tile, districtColor) {
   return group;
 }
 
-// Residential lots use the existing painted materials at all levels.
 export function buildRichPropertyStructure({ level, ownerColor, buildingType, large }) {
   const group = new THREE.Group();
   const accent = new THREE.Color(ownerColor ?? '#ffaa00');
@@ -219,7 +202,7 @@ export function buildRichPropertyStructure({ level, ownerColor, buildingType, la
     topHeight = 2.25;
   } else if (level === 1) {
     // Lv.1 Hand-painted storybook cottage with overhanging ceramic tile roof & flower-box awning
-    addBox(group, 2.22, 1.46, 2.12, cottageWall, 0, 0.87, 0);
+    const wall = addBox(group, 2.22, 1.46, 2.12, cottageWall, 0, 0.87, 0);
     addBox(group, 2.38, 0.14, 2.28, trimMat, 0, 1.62, 0);
     const roof = new THREE.Mesh(new THREE.ConeGeometry(1.94, 1.12, 4), roofMat);
     roof.position.y = 2.2;
@@ -229,13 +212,13 @@ export function buildRichPropertyStructure({ level, ownerColor, buildingType, la
     addBox(group, 0.34, 0.72, 0.34, new THREE.MeshStandardMaterial({ color: '#d95b43', roughness: 0.62 }), 0.62, 2.22, -0.38);
     addBox(group, 0.64, 0.84, 0.09, woodMat, 0, 0.56, 1.08, false);
     addBox(group, 1.04, 0.18, 0.48, roofMat, 0, 1.08, 1.22);
-    addNightWindows(group, 1, 2.05, 0.96, 0.8, 1.08, windowMat);
+    addFacadeWindows(group, windowMat, [[wall, [0.96]]]);
     topHeight = 2.86;
   } else if (level === 2) {
     // Lv.2 Two-story sunny garden villa with balcony railing, dormer & scalloped roof
-    addBox(group, 2.42, 1.4, 2.3, cottageWall, 0, 0.84, 0);
+    const lower = addBox(group, 2.42, 1.4, 2.3, cottageWall, 0, 0.84, 0);
     addBox(group, 2.58, 0.16, 2.46, trimMat, 0, 1.58, 0);
-    addBox(group, 2.12, 1.32, 2.02, cottageWall, 0, 2.28, -0.08);
+    const upper = addBox(group, 2.12, 1.32, 2.02, cottageWall, 0, 2.28, -0.08);
     addBox(group, 1.64, 0.36, 0.52, trimMat, 0, 1.8, 1.06);
     addBox(group, 1.08, 0.18, 0.5, roofMat, 0, 1.08, 1.28);
     const roof = new THREE.Mesh(new THREE.ConeGeometry(1.82, 1.2, 4), roofMat);
@@ -244,11 +227,11 @@ export function buildRichPropertyStructure({ level, ownerColor, buildingType, la
     roof.castShadow = true;
     group.add(roof);
     addBox(group, 0.64, 0.86, 0.09, woodMat, 0, 0.57, 1.17, false);
-    addNightWindows(group, 2, 2.15, 0.94, 1.26, 1.17, windowMat);
+    addFacadeWindows(group, windowMat, [[lower, [0.94]], [upper, [2.20]]]);
     topHeight = 4.18;
   } else if (level === 3) {
     // Lv.3 Three-story boutique townhouse with corner pilasters, tiered awnings & ceramic mansard roof
-    addBox(group, 2.54, 3.6, 2.42, cottageTall, 0, 1.94, 0);
+    const wall = addBox(group, 2.54, 3.6, 2.42, cottageTall, 0, 1.94, 0);
     for (const y of [1.34, 2.52, 3.74]) addBox(group, 2.74, 0.18, 2.62, roofMat, 0, y, 0);
     const roof = new THREE.Mesh(new THREE.ConeGeometry(1.96, 1.02, 4), roofMat);
     roof.position.y = 4.32;
@@ -257,40 +240,30 @@ export function buildRichPropertyStructure({ level, ownerColor, buildingType, la
     group.add(roof);
     addBox(group, 1.2, 0.18, 0.58, roofMat, 0, 1.08, 1.38);
     addBox(group, 0.76, 0.9, 0.09, woodMat, 0, 0.59, 1.23, false);
-    addNightWindows(group, 3, 2.48, 0.92, 1.06, 1.23, windowMat);
+    addFacadeWindows(group, windowMat, [[wall, [0.92, 1.98, 3.04]]]);
     addOwnerFlag(group, ownerColor, 0.72, 4.46, 0, 1.18);
     topHeight = 5.42;
   } else if (level === 4) {
     // Lv.4 High-rise sparkling glass skyscraper with stone podium & owner crown
     addBox(group, 2.74, 1.25, 2.64, trimMat, 0, 0.76, 0);
-    addBox(group, 2.52, 4.1, 2.42, towerWall, 0, 3.38, 0);
+    const wall = addBox(group, 2.52, 4.1, 2.42, towerWall, 0, 3.38, 0);
     addBox(group, 2.78, 0.26, 2.68, roofMat, 0, 5.52, 0);
     addBox(group, 1.92, 0.84, 1.86, roofMat, 0, 6.02, 0);
     addBox(group, 1.48, 0.2, 1.48, goldMat, 0, 6.52, 0);
     addBox(group, 1.32, 0.22, 0.64, roofMat, 0, 1.04, 1.5);
-    addNightWindows(group, 3, 2.4, 2.1, 1.08, 1.24, windowMat);
+    addFacadeWindows(group, windowMat, [[wall, [2.10, 3.18, 4.26]]]);
     topHeight = 6.82;
   } else {
     // The top two levels share a tiered tower. The sixth adds an observatory.
     addBox(group, 2.86, 1.32, 2.78, trimMat, 0, 0.8, 0);
-    addBox(group, 2.68, 3.25, 2.6, towerWall, 0, 3.04, 0);
+    const lower = addBox(group, 2.68, 3.25, 2.6, towerWall, 0, 3.04, 0);
     addBox(group, 2.86, 0.24, 2.78, roofMat, 0, 4.74, 0);
-    addBox(group, 2.18, 2.25, 2.12, towerTall, 0, 5.96, 0);
+    const upper = addBox(group, 2.18, 2.25, 2.12, towerTall, 0, 5.96, 0);
     addBox(group, 2.38, 0.26, 2.32, roofMat, 0, 7.16, 0);
     addBox(group, 1.56, 0.74, 1.56, roofMat, 0, 7.62, 0);
     addBox(group, 1.22, 0.28, 1.22, goldMat, 0, 8.08, 0);
-    const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.13, 1.35, 8), goldMat);
-    const observatoryHeight = level >= 6 ? 1.25 : 0;
-    if (observatoryHeight) {
-      addBox(group, 1.14, 1.02, 1.14, glassMat, 0, 8.72, 0);
-      addBox(group, 1.48, 0.24, 1.48, goldMat, 0, 9.34, 0);
-    }
-    spire.position.y = 8.84 + observatoryHeight;
-    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.26, 14, 12), new THREE.MeshBasicMaterial({ color: '#fff3a1' }));
-    beacon.position.y = 9.58 + observatoryHeight;
-    beacon.userData.isBeacon = true;
-    group.add(spire, beacon);
-    topHeight = 9.65 + observatoryHeight;
+    addFacadeWindows(group, windowMat, [[lower, [2.06, 3.04, 4.02]], [upper, [5.44, 6.53]]]);
+    topHeight = addTowerCrown(group, level, glassMat, goldMat);
   }
 
   group.add(createPropertyBadgeSprite(ownerColor, level, buildingType, topHeight));
