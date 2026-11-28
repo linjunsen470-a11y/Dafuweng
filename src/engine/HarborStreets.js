@@ -45,7 +45,7 @@ export class HarborStreets {
 
   residence(level, district = 'harbor') {
     const newResidence = {3:'board_villa',4:'board_apartment'}[level];
-    const model = this.clone(level === 5 ? 'res_harbor_5' : newResidence || `res_${district}_${level}`);
+    const model = this.clone(level >= 5 ? 'res_harbor_5' : newResidence || `res_${district}_${level}`);
     if (district !== 'harbor') model?.traverse(mesh=>{
       for (const material of (Array.isArray(mesh.material) ? mesh.material : [mesh.material])) {
         if (!material) continue;

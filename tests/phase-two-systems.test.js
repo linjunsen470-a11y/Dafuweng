@@ -24,11 +24,11 @@ describe('phase two economy and facilities', () => {
     expect(state.calculateAssetBreakdown(player)).toMatchObject({ cash: 18000, deposit: 7000, total: 25000 });
   });
 
-  it('pays five-round deposit interest', () => {
+  it('pays month-end deposit interest', () => {
     const { state } = setup({ initialDeposit: 10000 });
-    state.round = 5;
-    state.onRoundEnd();
-    expect(state.players[0].deposit).toBe(10500);
+    state.calendar.day = 12;
+    state.nextTurn();
+    expect(state.players[0].deposit).toBe(10300);
   });
 
   it('provides four purchasable chain-store large properties', () => {
@@ -39,6 +39,23 @@ describe('phase two economy and facilities', () => {
     const player = state.players[0];
     expect(AIPlayer.evaluateLandPurchase(player, tile, state)).toBe(true);
     expect(engine.purchaseProperty(player, tile.id)).toMatchObject({ success: true, tileId: tile.id });
+  });
+
+  it('applies today’s property quote to the AI cash reserve for buying and building', () => {
+    const { state, engine } = setup({ mapId: 'grand-bay' });
+    const player = state.players[1];
+    Object.assign(player, { aiDifficulty: 'HARD', aiStrategy: 'ECONOMY' });
+    const tile = state.mapDefinition.tiles.find(lot => lot.type === 'BIG_PROPERTY');
+    state.calendar.priceIndex = 1.6;
+    player.cash = engine.getPropertyActionCost(player, tile.id, 'BUY') + 499;
+    expect(AIPlayer.evaluateLandPurchase(player, tile, state)).toBe(false);
+    player.cash++;
+    expect(AIPlayer.evaluateLandPurchase(player, tile, state)).toBe(true);
+    state.propertyManager.buyProperty(tile.id, player.id, 'MALL');
+    player.cash = engine.getPropertyActionCost(player, tile.id, 'UPGRADE') + 799;
+    expect(AIPlayer.evaluateLandUpgrade(player, tile, 0, state)).toBe(false);
+    player.cash++;
+    expect(AIPlayer.evaluateLandUpgrade(player, tile, 0, state)).toBe(true);
   });
 
   it('sells lottery tickets and pays the accumulated pot to matching tickets', () => {
@@ -70,15 +87,16 @@ describe('phase two economy and facilities', () => {
 });
 
 describe('phase two gods, mechanisms, and modes', () => {
-  it('moves board gods and attaches a colliding NPC god to a player', () => {
-    const { state } = setup({ mapId: 'grand-bay' });
-    const player = state.players[0];
-    state.boardGods[0].tileId = 1;
-    player.currentTile = 1;
-    const god = state.checkBoardGodCollision(player);
-    expect(god.type).toBe('FORTUNE');
-    expect(player).toMatchObject({ godType: 'FORTUNE', godTurns: 5 });
-    expect(god.tileId).not.toBe(1);
+  it('attaches the fixed landmark spirit when landing on the flagship map', () => {
+    const { state, engine } = setup({ mapId: 'grand-bay' });
+    const player = state.getCurrentPlayer();
+    const tile = state.mapDefinition.tiles.find(tile => tile.type === 'GOD_FORTUNE');
+    player.currentTile = tile.id;
+    state.phase = 'LANDING_ACTION';
+    expect(engine.execute({ type: 'RESOLVE_LANDING', payload: { tileId: tile.id } }))
+      .toMatchObject({ success: true, type: 'STATUS_APPLIED', status: 'LUCK', duration: 6 });
+    expect(player).toMatchObject({ godType: 'LUCK', godTurns: 6 });
+    expect(state.boardGods).toEqual([]);
   });
 
   it('toggles all branch routes through a map mechanism', () => {

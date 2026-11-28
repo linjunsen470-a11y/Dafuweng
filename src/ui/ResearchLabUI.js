@@ -1,4 +1,4 @@
-import { getResearchProjectViews } from '../game/ResearchRules.js';
+import { getResearchProjectViews, labExpansionCost } from '../game/ResearchRules.js';
 
 export class ResearchLabUI {
   constructor(audioManager = null) {
@@ -6,7 +6,8 @@ export class ResearchLabUI {
     this.overlay = null;
   }
 
-  choose({ player, state, tileId }) {
+  choose({ player, engine, tileId }) {
+    const state = engine.state;
     this.close();
     return new Promise(resolve => {
       const initial = getResearchProjectViews(state, player, tileId);
@@ -31,10 +32,10 @@ export class ResearchLabUI {
               <div class="research-dossier-copy"><span></span><h3></h3><p></p></div>
               <div class="research-spec-grid"></div>
               <div class="research-tactical"><span>实用小贴士</span><strong></strong></div>
-              <div class="research-inventory"><div><span>科技道具容量</span><strong></strong></div><div class="research-inventory-track"></div></div>
+              <div class="research-inventory"><div><span>此项目道具持有量</span><strong></strong></div><div class="research-inventory-track"></div></div>
             </section>
           </div>
-          <footer class="research-lab-footer"><button type="button" class="btn-secondary research-cancel">离开研究所</button><button type="button" class="btn-primary research-start"><span>启动研发项目</span><small></small></button></footer>
+          <footer class="research-lab-footer"><button type="button" class="btn-secondary research-cancel">离开研究所</button><button type="button" class="btn-secondary research-expand"></button><button type="button" class="btn-primary research-start"><span>启动研发项目</span><small></small></button></footer>
         </section>`;
 
       const finish = value => {
@@ -77,8 +78,8 @@ export class ResearchLabUI {
           <div><small>预计交付</small><strong>第 ${selected.completesRound} 轮</strong></div>
           <div><small>当前持有</small><strong>${selected.ownedCount} 件</strong></div>`;
         overlay.querySelector('.research-tactical strong').textContent = selected.tactical;
-        overlay.querySelector('.research-inventory strong').textContent = `${selected.inventoryCount} / ${selected.inventoryCapacity}`;
-        overlay.querySelector('.research-inventory-track').innerHTML = Array.from({ length: selected.inventoryCapacity }, (_, index) => `<i class="${index < selected.inventoryCount ? 'filled' : ''}"></i>`).join('');
+        overlay.querySelector('.research-inventory strong').textContent = `${selected.ownedCount} / ${selected.inventoryCapacity}`;
+        overlay.querySelector('.research-inventory-track').innerHTML = Array.from({ length: selected.inventoryCapacity }, (_, index) => `<i class="${index < selected.ownedCount ? 'filled' : ''}"></i>`).join('');
         const start = overlay.querySelector('.research-start');
         start.disabled = !selected.enabled;
         start.querySelector('span').textContent = selected.active ? '项目正在研发' : selected.unlocked ? '启动研发项目' : '科技尚未解锁';
@@ -87,12 +88,18 @@ export class ResearchLabUI {
 
       overlay.querySelector('.research-close').onclick = () => finish(null);
       overlay.querySelector('.research-cancel').onclick = () => finish(null);
+      const expand = overlay.querySelector('.research-expand');
+      const cost = labExpansionCost(engine, player, tileId);
+      expand.hidden = cost === null;
+      expand.disabled = cost === null || player.cash < cost;
+      if (cost !== null) expand.textContent = `扩建研究所 · $${cost.toLocaleString()}`;
+      expand.onclick = () => finish({ type: 'UPGRADE_PROPERTY', playerId: player.id, payload: { tileId } });
       overlay.querySelector('.research-start').onclick = () => {
         const selected = getResearchProjectViews(state, player, tileId).find(project => project.id === selectedId);
         if (!selected?.enabled) return;
         overlay.querySelector('.research-lab').classList.add('is-starting');
         this.audioManager?.playCardSpell?.();
-        setTimeout(() => finish(selected.id), 520);
+        setTimeout(() => finish({ type: 'START_RESEARCH', playerId: player.id, payload: { tileId, itemId: selected.id } }), 520);
       };
       overlay.addEventListener('click', event => { if (event.target === overlay) finish(null); });
       document.body.appendChild(overlay);

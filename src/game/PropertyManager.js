@@ -1,10 +1,11 @@
-import { BOARD_TILES, COLOR_GROUPS, TileType, isPropertyTile } from './BoardData.js';
+import { BOARD_TILES, TileType, isPropertyTile } from './BoardData.js';
 import { residentialRent, propertyLimit } from './GameRules.js';
+import { commercialFacilityFee } from './CommercialFacilityRules.js';
 import { BUILDINGS } from './ContentRegistry.js';
 
 export class PropertyManager {
   constructor() {
-    this.properties = new Map(); // tileIndex -> { owner: null/int, level: 0..5, hasObstacle: false }
+    this.properties = new Map();
     this.tiles = new Map();
     this.init();
   }
@@ -26,41 +27,22 @@ export class PropertyManager {
         buildingType: tile.type === TileType.BIG_PROPERTY ? null : 'RESIDENTIAL'
       });
     });
-    this.streetLinks = this.buildStreetLinks();
+    const housing = [...this.tiles.entries()].filter(([, tile]) => tile.type === TileType.PROPERTY);
+    this.streetLots = new Map(housing.map(([id, tile]) => {
+      const matches = housing.filter(([, other]) =>
+        (tile.group && other.group === tile.group) || (tile.name && other.name === tile.name));
+      return [id, matches.map(([otherId]) => otherId)];
+    }));
   }
 
-  buildStreetLinks() {
-    const links = new Map();
-    const tiles = [...this.tiles.values()];
-    const next = tile => tile.next || [tiles[(tiles.indexOf(tile)+1)%tiles.length]?.id];
-    for (const tile of tiles) {
-      if (tile.type !== TileType.PROPERTY || !tile.group) continue;
-      const seen = new Set([tile.id]), queue = [...next(tile)];
-      while (queue.length) {
-        const id = queue.pop(), other = this.tiles.get(id);
-        if (!other || seen.has(id)) continue;
-        seen.add(id);
-        if (isPropertyTile(other)) {
-          if (other.group === tile.group && other.type === TileType.PROPERTY) {
-            for (const [a,b] of [[tile.id,id],[id,tile.id]]) {
-              if (!links.has(a)) links.set(a,new Set());
-              links.get(a).add(b);
-            }
-          }
-        } else if (next(other).length===1) queue.push(...next(other));
-      }
-    }
-    return links;
-  }
-
-  streetChain(tileId, owner = this.getProperty(tileId)?.owner) {
-    const found = new Set([tileId]), pending = [tileId];
-    if (owner == null || !this.mapId || this.getProperty(tileId)?.isMortgaged) return found;
-    while (pending.length) for (const id of this.streetLinks.get(pending.pop()) || []) {
+  streetChain(tileId, owner = this.getProperty(tileId)?.owner, landing = this.getProperty(tileId)) {
+    const lots = new Set([tileId]);
+    if (owner == null || !landing || landing.level <= 0 || landing.isMortgaged || landing.buildingType !== 'RESIDENTIAL') return lots;
+    for (const id of this.streetLots.get(tileId) || []) {
       const lot = this.getProperty(id);
-      if (!found.has(id) && lot?.owner === owner && !lot.isMortgaged) { found.add(id);pending.push(id); }
+      if (lot?.owner === owner && lot.level > 0 && !lot.isMortgaged && lot.buildingType === 'RESIDENTIAL') lots.add(id);
     }
-    return found;
+    return lots;
   }
 
   getProperty(tileIndex) {
@@ -90,8 +72,7 @@ export class PropertyManager {
       : ['RESIDENTIAL', 'CHAIN_STORE'];
     if (!allowed.includes(buildingType)) return false;
     prop.buildingType = buildingType;
-    const definition = BUILDINGS.find(building => building.id === buildingType);
-    if (definition) prop.level = Math.min(prop.level, definition.maxLevel);
+    prop.level = Math.min(prop.level, propertyLimit(buildingType));
     return true;
   }
 
@@ -121,41 +102,34 @@ export class PropertyManager {
     });
   }
 
-  // 计算当前格子的最终过路费 (带物价指数)
-  calculateToll(tileIndex, newsEffect = null, priceIndex = 1.0, visitor = null, previewLevel = null) {
-    const tileData = this.tiles.get(tileIndex);
-    const prop = this.properties.get(tileIndex);
+  calculateToll(tileId, newsEffect = null, priceIndex = 1, visitor = null, previewLevel = null) {
+    const property = this.getProperty(tileId);
+    if (!property) return 0;
+    return this.quoteToll(tileId, previewLevel === null ? property : { ...property, level: previewLevel }, newsEffect, priceIndex, visitor);
+  }
 
-    if (!tileData || !isPropertyTile(tileData) || !prop || prop.owner === null || prop.isMortgaged) {
-      return 0;
+  quoteToll(tileId, landing, newsEffect = null, priceIndex = 1, visitor = null) {
+    if (!isPropertyTile(this.tiles.get(tileId)) || landing.owner == null || landing.isMortgaged) return 0;
+    let total = 0;
+    for (const id of this.streetChain(tileId, landing.owner, landing)) {
+      const lot = id === tileId ? landing : this.getProperty(id);
+      const tile = this.tiles.get(id);
+      let fee;
+      if (lot.buildingType === 'RESIDENTIAL') {
+        fee = residentialRent(tile, lot.level);
+      } else if (lot.buildingType === 'CHAIN_STORE') {
+        // Existing original store network has a separate schedule.
+        const otherStores = [...this.properties.entries()].filter(([otherId, other]) =>
+          otherId !== id && other.owner === lot.owner && other.buildingType === 'CHAIN_STORE').length;
+        fee = (tile.tolls[lot.level] ?? Math.round(tile.tolls[4] * 1.5)) * (1 + otherStores * 0.25);
+      } else {
+        fee = commercialFacilityFee(tile, lot, visitor);
+      }
+      const nearbyPark = [...this.properties.entries()].some(([parkId, park]) => park.owner === lot.owner
+        && !park.isMortgaged && park.buildingType === 'PARK' && Math.abs(parkId - id) <= 2);
+      total += nearbyPark ? fee * 1.2 : fee;
     }
-
-    let baseToll = residentialRent(tileData, previewLevel ?? prop.level);
-
-    const building = BUILDINGS.find(definition => definition.id === prop.buildingType);
-    if (building) {
-      if (prop.buildingType === 'GAS_STATION' && (!visitor || visitor.vehicle === 'WALK')) return 0;
-      baseToll *= building.rentMultiplier;
-    }
-
-    // 同色系垄断翻倍加成
-    baseToll *= Math.max(this.streetChain(tileIndex).size, this.checkGroupMonopoly(prop.owner, tileData.group) ? 2 : 1);
-    if (prop.buildingType === 'CHAIN_STORE') {
-      const chainCount = [...this.properties.values()].filter(property => property.buildingType === 'CHAIN_STORE'
-        && property.owner === prop.owner).length;
-      baseToll *= 1 + Math.max(0, chainCount - 1) * 0.25;
-    }
-
-    const nearbyPark = [...this.properties.entries()].some(([otherTileId, other]) => other.owner === prop.owner
-      && !other.isMortgaged && other.buildingType === 'PARK' && Math.abs(Number(otherTileId) - Number(tileIndex)) <= 2);
-    if (nearbyPark && prop.buildingType !== 'PARK') baseToll *= 1.2;
-
-    // 新闻翻倍大事件
-    if (newsEffect === 'DOUBLE_RENT' || newsEffect?.id === 'DOUBLE_RENT') {
-      baseToll *= 2;
-    }
-
-    // 物价指数乘数加成
-    return Math.floor(baseToll * (priceIndex || 1.0));
+    const newsMultiplier = (newsEffect?.id ?? newsEffect) === 'DOUBLE_RENT' ? 2 : 1;
+    return Math.floor(total * newsMultiplier * priceIndex);
   }
 }

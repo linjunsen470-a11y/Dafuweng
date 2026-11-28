@@ -67,6 +67,21 @@ describe('rotating card shop', () => {
     expect(bought).toMatchObject({ success: true, cardId: absent.id, shopTileId: null });
   });
 
+  it.each([['CARD', 'REMOTE_DICE'], ['ITEM', 'BARRIER']])('buys and recycles %s using only points', (kind, contentId) => {
+    const { engine, player } = setup();
+    const command = { type: `BUY_${kind}`, playerId: player.id, payload: kind === 'CARD' ? { cardId: contentId } : { itemId: contentId } };
+    player.cardPoints = 0;
+    expect(engine.execute(command).success).toBe(false);
+    player.cardPoints = 500;
+    player.cash = 0;
+    const bought = engine.execute(command);
+    expect(bought.success).toBe(true);
+    const sold = engine.execute({ type: 'SELL_INVENTORY', playerId: player.id, payload: { kind, contentId } });
+    expect(sold.success).toBe(true);
+    expect(player.cardPoints).toBe(500 - bought.cost + sold.revenue);
+    expect(player.cash).toBe(0);
+  });
+
   it('rejects forged shop purchases away from the card shop', () => {
     const { state, engine, player } = setup();
     player.currentTile = 1;

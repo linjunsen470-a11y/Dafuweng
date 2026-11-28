@@ -1,3 +1,5 @@
+import { vehicleDiceCount } from '../game/GameRules.js';
+import { calendarDate, isRestDay } from '../game/CalendarRules.js';
 import { cityPortrait } from './CityPortrait.js';
 import { getGodRule } from '../game/GodRules.js';
 
@@ -18,8 +20,7 @@ export class UIRenderer {
     this.logMessages = document.getElementById('log-messages');
     this.cardCountBadge = document.getElementById('card-count-badge');
     this.btnRoll = document.getElementById('btn-roll');
-    this.diceCountSelect = document.getElementById('dice-count-select');
-    this.diceButtons = [...document.querySelectorAll('[data-dice]')];
+    this.diceCountOutput = document.getElementById('dice-count-select');
     this.questPanel = document.getElementById('quest-panel');
     this.questList = document.getElementById('quest-list');
     this.questCount = document.getElementById('quest-count');
@@ -30,10 +31,6 @@ export class UIRenderer {
       const card = event.target.closest('[data-player-id]');
       if (card) onPlayerFocus(Number(card.dataset.playerId));
     };
-    this.diceButtons.forEach(button => button.onclick = () => {
-      this.diceCountSelect.value = button.dataset.dice;
-      this.diceCountSelect.dispatchEvent(new Event('change'));
-    });
   }
 
   renderHUD() {
@@ -47,6 +44,12 @@ export class UIRenderer {
     this.hudLayer.classList.remove('hidden');
 
     this.roundCount.textContent = this.gameState.round;
+    const { month, date } = calendarDate(this.gameState);
+    const badge = document.getElementById('calendar-date');
+    if (badge) {
+      badge.textContent = `${month}月${date}日${isRestDay(this.gameState) ? ' 休市' : ''}`;
+      badge.title = `物价 ${this.gameState.priceIndex} 倍 · 6 日分红开奖 · 12 日结息`;
+    }
     if (this.mapNameLabel) this.mapNameLabel.textContent = this.gameState.mapDefinition?.name || '财富地图';
     if (this.newsTickerText) {
       const latestNews = this.gameState.newsHistory?.[0];
@@ -87,16 +90,7 @@ export class UIRenderer {
       this.btnRoll.classList.toggle('roll-ready', !this.btnRoll.disabled);
       this.onHandChange?.(curPlayer);
       this.cardCountBadge.textContent = (curPlayer.cards?.length || 0) + (curPlayer.items?.length || 0);
-      if (this.diceCountSelect) {
-        const limit = curPlayer.vehicle === 'MOTOR' ? 2 : ['CAR', 'ENGINEER'].includes(curPlayer.vehicle) ? 3 : 1;
-        [...this.diceCountSelect.options].forEach(option => { option.disabled = Number(option.value) > limit; });
-        this.diceCountSelect.value = String(Math.min(limit, curPlayer.selectedDiceCount || 1));
-        this.diceCountSelect.disabled = this.btnRoll.disabled;
-        this.diceButtons.forEach(button => {
-          button.disabled = this.diceCountSelect.disabled || Number(button.dataset.dice) > limit;
-          button.setAttribute('aria-pressed', String(button.dataset.dice === this.diceCountSelect.value));
-        });
-      }
+      if (this.diceCountOutput) this.diceCountOutput.value = String(vehicleDiceCount(curPlayer.vehicle));
     }
 
     this.renderLogs();
@@ -144,7 +138,7 @@ export class UIRenderer {
       const godRule = getGodRule(player.godType);
       if (godRule) {
         const godClass = godRule.tone === 'danger' ? 'buff-god-poor' : 'buff-god-gold';
-        buffHtml += `<span class="buff-tag ${godClass}" title="${godRule.description}">${godRule.icon} ${godRule.name}(${Math.max(1, player.godTurns)}T)</span>`;
+        buffHtml += `<span class="buff-tag ${godClass}" title="${godRule.description}">${godRule.icon} ${godRule.name}(${player.godTurns}天)</span>`;
       }
 
       if (player.turtleTurns > 0) {

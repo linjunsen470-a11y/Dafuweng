@@ -4,10 +4,12 @@ import {GameEngine} from '../../src/game/GameEngine.js';
 import {createLandDecisionModel} from '../../src/ui/DialogUI.js';
 import {describePresentationEvent} from '../../src/ui/PresentationUI.js';
 const game=()=>{const state=new GameState({seed:1234});state.setupGame([{profileIndex:0,name:'小满',isAI:false},{profileIndex:1,name:'田野',isAI:true}],20000,{mapId:'grand-bay'});return {state,engine:new GameEngine(state)};};
-it('keeps the engine purchase quote and identifies the actual discount, not a free god purchase',()=>{
+it('displays the engine quote for a talent combined with a spirit discount',()=>{
  const {state,engine}=game(),p=state.players[0],tile=state.getTile(6),quote=engine.getPropertyActionCost(p,6);
  const model=createLandDecisionModel({tileData:tile,player:p,state,quote});expect(model.cost).toBe(1122);expect(model.abilityNote).toContain('商业奇才');
- p.godType='LUCK';const free=createLandDecisionModel({tileData:tile,player:p,state,quote:engine.getPropertyActionCost(p,6)});expect(free.cost).toBe(0);expect(free.abilityNote).not.toContain('商业奇才');
+ p.godType='LUCK';
+ const discounted=createLandDecisionModel({tileData:tile,player:p,state,quote:engine.getPropertyActionCost(p,6)});
+ expect(discounted.cost).toBe(785);expect(discounted.abilityNote).toContain('商业奇才');
 });
 for(const skill of ['土地公庇护','皇家威严'])it(`matches real rent settlement for current and next level with ${skill}`,()=>{
  const {state,engine}=game(),owner=state.players[1],visitor=state.players[0];owner.skillName=skill;state.propertyManager.buyProperty(1,1);const tile=state.getTile(1);

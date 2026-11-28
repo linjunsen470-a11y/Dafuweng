@@ -1,6 +1,6 @@
 import { cardManager } from './CardManager.js';
 import { ITEMS } from './ContentRegistry.js';
-import { CARD_CAPACITY, ITEM_CAPACITY } from './InventoryManager.js';
+import { CARD_CAPACITY, PER_ITEM_CAPACITY, countItem } from './InventoryManager.js';
 
 export const SHOP_VISIT_DISCOUNT = 0.15;
 export const PREMIUM_SHOP_VISIT_DISCOUNT = 0.2;
@@ -61,16 +61,14 @@ export function chooseAIShopPurchase(player, offer, getCardCost, getItemCost) {
       });
     });
   }
-  if ((player.items?.length || 0) < ITEM_CAPACITY) {
-    offer.itemIds.forEach(itemId => {
-      const item = ITEMS.find(definition => definition.id === itemId);
-      if (!item) return;
-      const cost = getItemCost(item);
-      if (cost <= availablePoints) candidates.push({
-        kind: 'ITEM', contentId: item.id, cost,
-        score: cost + (['CAR', 'MOTOR', 'MISSILE_ITEM'].includes(item.id) ? 35 : 0)
-      });
+  offer.itemIds.forEach(itemId => {
+    const item = ITEMS.find(definition => definition.id === itemId);
+    if (!item || countItem(player, itemId) >= PER_ITEM_CAPACITY) return;
+    const cost = getItemCost(item);
+    if (cost <= availablePoints) candidates.push({
+      kind: 'ITEM', contentId: item.id, cost,
+      score: cost + (['CAR', 'MOTOR', 'MISSILE_ITEM'].includes(item.id) ? 35 : 0)
     });
-  }
+  });
   return candidates.sort((left, right) => right.score - left.score || left.cost - right.cost)[0] || null;
 }

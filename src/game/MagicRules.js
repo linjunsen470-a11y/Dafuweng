@@ -1,5 +1,5 @@
 import { propertyLimit } from './GameRules.js';
-import { CARD_CAPACITY, ITEM_CAPACITY } from './InventoryManager.js';
+import { CARD_CAPACITY, itemsWithSpace } from './InventoryManager.js';
 
 export const MAGIC_CONDITION_META = {
   SELF: { icon: '🪞', label: '自己', category: '个人', description: '只影响施法者本人' },
@@ -10,14 +10,14 @@ export const MAGIC_CONDITION_META = {
   MOST_DEPOSIT: { icon: '🏦', label: '存款最多的人', category: '银行', description: '锁定银行存款最高者' },
   HAS_VEHICLE: { icon: '🏎️', label: '驾驶载具的人', category: '状态', description: '影响所有机车与汽车驾驶者' },
   ON_FOOT: { icon: '👟', label: '步行的人', category: '状态', description: '影响所有当前徒步玩家' },
-  HAS_GOD: { icon: '✨', label: '被精灵附身的人', category: '状态', description: '影响所有携带巡游精灵的玩家' },
+  HAS_GOD: { icon: '✨', label: '被精灵附身的人', category: '状态', description: '影响所有有精灵附身的玩家' },
   ALL_OPPONENTS: { icon: '⚔️', label: '所有对手', category: '群体', description: '影响除施法者外的全部存活玩家' }
 };
 
 export const MAGIC_EFFECT_META = {
   CASH_RAIN: { icon: '🌧️', label: '现金雨', tone: 'BENEFIT', power: 2, description: '每名目标立即获得 $800 现金' },
   PROPERTY_BOOM: { icon: '🏗️', label: '建筑繁荣', tone: 'BENEFIT', power: 4, description: '目标名下可升级建筑全部提升一级' },
-  GOD_SHUFFLE: { icon: '🌀', label: '精灵轮转', tone: 'CHAOS', power: 3, description: '目标之间循环交换附身精灵与剩余回合' },
+  GOD_SHUFFLE: { icon: '🌀', label: '精灵轮转', tone: 'CHAOS', power: 3, description: '目标之间循环交换附身精灵与剩余天数' },
   DEPOSIT_ALL: { icon: '🏦', label: '现金封存', tone: 'CONTROL', power: 3, description: '将目标全部现金强制转入银行存款' },
   GAIN_CARD: { icon: '🃏', label: '策略馈赠', tone: 'BENEFIT', power: 2, description: '每名目标随机获得一张策略卡' },
   GAIN_ITEM: { icon: '🎁', label: '道具馈赠', tone: 'BENEFIT', power: 2, description: '每名目标随机获得一件科技道具' },
@@ -58,7 +58,7 @@ function getEffectCapacity(state, target, effectId) {
   if (effectId === 'PROPERTY_BOOM') return propertyEntries(state, target.id).filter(([, property]) => property.level < propertyLimit(property.buildingType, state.mapId)).length;
   if (effectId === 'DEMOLISH_ONE') return propertyEntries(state, target.id).filter(([, property]) => property.level > 0).length;
   if (effectId === 'GAIN_CARD') return Math.max(0, CARD_CAPACITY - (target.cards?.length || 0));
-  if (effectId === 'GAIN_ITEM') return Math.max(0, ITEM_CAPACITY - (target.items?.length || 0));
+  if (effectId === 'GAIN_ITEM') return itemsWithSpace(target).length;
   return 1;
 }
 

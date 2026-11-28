@@ -3,6 +3,31 @@ import {GameState} from '../src/game/GameState.js';
 import {GameEngine} from '../src/game/GameEngine.js';
 import {describeMapTile} from '../src/ui/MapInspector.js';
 function game(){const state=new GameState({seed:123});state.setupGame([{profileIndex:0,name:'林小满',isAI:false},{profileIndex:1,name:'顾田野',isAI:true}],20000,{mapId:'grand-bay'});return {state,engine:new GameEngine(state)};}
+
+it('shows the same company charge as the visit, including a change of chairman', () => {
+  const { state, engine } = game();
+  const tile = state.mapDefinition.tiles.find(lot => lot.companyId === 'SUMMIT_MATERIAL');
+  const player = state.players[0];
+  player.vehicle = 'MOTOR';
+  player.tripSteps = 3;
+  const company = state.companyManager.get(tile.companyId);
+  player.currentTile = tile.id;
+  state.phase = 'LANDING_ACTION';
+  const quote = () => describeMapTile(state, engine, tile.id).lines;
+  const visit = () => engine.execute({ type: 'RESOLVE_LANDING', playerId: player.id, payload: { tileId: tile.id } });
+  const before = quote();
+  const { fee } = visit();
+  expect(before).toContain('预计服务费 $' + fee.toLocaleString());
+  player.stocks[company.stockId] = { shares: 10, avgPrice: 100 };
+  state.companyManager.updateChairmen(state.players);
+  engine.execute({ type: 'END_TURN', playerId: player.id });
+  state.phase = 'LANDING_ACTION';
+  engine.execute({ type: 'END_TURN', playerId: state.currentPlayerIndex });
+  state.phase = 'LANDING_ACTION';
+  expect(quote()).toContain('董事长 · ' + player.name);
+  expect(quote()).toContain('董事长到访免付');
+  expect(visit().fee).toBe(0);
+});
 it('quotes owned, mortgaged and vacant property without consuming state or random numbers',()=>{
  const {state,engine}=game(),p=state.propertyManager.getProperty(1);Object.assign(p,{owner:1,level:2});
  const before=JSON.stringify({rng:state.rng,players:state.players,properties:[...state.propertyManager.properties]});
@@ -33,14 +58,15 @@ it('keeps the posted rent separate from actual god and card shield settlements',
  }
 });
 
-it('shows the actual street multiplier, owner, level and quote at the next level without upgrading', () => {
+it('shows the actual street sum, owner, level and quote at the next level without upgrading', () => {
   const { state, engine } = game();
   const manager = state.propertyManager;
   for (const id of [1, 3, 6, 8]) manager.buyProperty(id, 1);
   manager.getProperty(1).level = 2;
+  manager.getProperty(6).level = 1;
   const before = state.createSnapshot();
   const info = describeMapTile(state, engine, 1);
-  expect(info.deed).toMatchObject({ owner: '顾田野', level: 2, multiplier: 4, chainLabel: '4 块连片 · 同色垄断' });
+  expect(info.deed).toMatchObject({ owner: '顾田野', level: 2, chainSize: 2, chainLabel: '2 栋合计' });
   expect({ ...state.createSnapshot(), savedAt: before.savedAt }).toEqual(before);
   manager.upgradeProperty(1);
   expect(describeMapTile(state, engine, 1).deed.rent).toBe(info.deed.next);
@@ -58,6 +84,7 @@ it('shows the same visitor and mode exemptions for current and projected rent', 
   const deed = () => describeMapTile(state, engine, 15).deed;
   expect(deed()).toMatchObject({ rent: 0, next: 0 });
   state.players[0].vehicle = 'CAR';
+  expect(deed().rent).toBeGreaterThan(0);
   expect(deed().next).toBeGreaterThan(deed().rent);
   manager.upgradeProperty(15);
   expect(deed().next).toBeNull();

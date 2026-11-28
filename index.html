@@ -130,8 +130,8 @@
           <span>财富竞逐进行中</span>
         </div>
         <div class="round-badge">
-          <span class="label">回合</span>
-          <span id="round-count" class="value">1</span>
+          <span class="label" id="calendar-date">1月1日</span>
+          <span id="round-count" class="value" aria-label="当前轮次">1</span>
         </div>
       </div>
       
@@ -201,15 +201,8 @@
       </div>
 
       <div class="action-buttons">
-        <div class="dice-count-control" role="group" aria-label="选择骰子数量">
-          <select hidden id="dice-count-select" aria-label="选择骰子数量">
-            <option value="1">1 颗</option>
-            <option value="2">2 颗</option>
-            <option value="3">3 颗</option>
-          </select>
-          <button data-dice="1" aria-label="一颗骰子">⚀</button>
-          <button data-dice="2" aria-label="两颗骰子">⚁</button>
-          <button data-dice="3" aria-label="三颗骰子">⚂</button>
+        <div class="vehicle-dice" title="步行一颗，两轮两颗，四轮三颗">
+          <output id="dice-count-select" aria-label="载具骰子数">1</output> 颗骰子
         </div>
         <button id="btn-roll" class="btn-action btn-roll">
           <span class="dice-icon" aria-hidden="true">🎲</span>
@@ -283,7 +276,7 @@
             <strong id="land-next-toll" class="highlight-gold">$600</strong>
           </div>
           <div class="land-monopoly-callout hidden" id="land-monopoly-callout">
-            <span>👑</span><div><strong>区域垄断即将完成</strong><small>完成同色街区后，基础租金将获得双倍加成。</small></div>
+            <span>👑</span><div><strong>街区地契齐全</strong><small>同一街区内，自己的已建住宅按各栋租金合计收费。</small></div>
           </div>
           <details class="land-investment-details" id="land-investment-details">
             <summary>收益与现金明细</summary>
@@ -379,7 +372,7 @@
   <div id="modal-market" class="modal hidden">
     <div class="glass-card modal-box market-modal-box" role="dialog" aria-modal="true" aria-labelledby="market-title">
       <div class="modal-header">
-        <div><h2 id="market-title">🏛️ 财富交易大厅</h2><small>自由挂牌 · 参考估值 · 五回合有效</small></div>
+        <div><h2 id="market-title">🏛️ 财富交易大厅</h2><small>地产以现金交易 · 挂牌五轮有效</small></div>
         <div class="market-balance">现金 <strong id="market-balance">$0</strong></div>
         <button type="button" class="close-modal" id="market-modal-close" aria-label="关闭交易大厅">&times;</button>
       </div>

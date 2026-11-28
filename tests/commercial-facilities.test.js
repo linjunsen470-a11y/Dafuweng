@@ -32,6 +32,46 @@ describe('commercial facility visits', () => {
     expect(Object.keys(COMMERCIAL_FACILITY_SERVICES).sort()).toEqual(['GAS_STATION', 'HOTEL', 'LAB', 'MALL', 'PARK']);
   });
 
+  it.each([
+    ['MALL', 0, 624], ['MALL', 4, 3792],
+    ['HOTEL', 0, 384], ['HOTEL', 4, 2304],
+    ['PARK', 0, 0], ['LAB', 4, 0]
+  ])('quotes %s at level %i from its own service tariff', (type, level, fee) => {
+    build(type, level);
+    visitor.currentTile = 18;
+    visitor.skillName = owner.skillName = '';
+    state.phase = 'LANDING_ACTION';
+    const result = engine.execute({ type: 'SETTLE_RENT', playerId: visitor.id, payload: { tileId: 18 } });
+    expect(result.amount).toBe(fee);
+  });
+
+  it.each([['WALK', 0], ['MOTOR', 150], ['CAR', 176]])('meters a %s trip only up to an obstacle', (vehicle, fee) => {
+    build('GAS_STATION');
+    visitor.currentTile = 20;
+    visitor.direction = -1;
+    visitor.vehicle = vehicle;
+    visitor.skillName = owner.skillName = '';
+    state.propertyManager.getProperty(18).hasObstacle = true;
+    state.phase = 'ROLLING';
+    const move = (type, payload) => engine.execute({ type, playerId: visitor.id, payload });
+    expect(move('BEGIN_MOVE', { steps: 5 }).success).toBe(true);
+    expect(move('ADVANCE_MOVE', { nextTileId: 19 }).success).toBe(true);
+    expect(move('ADVANCE_MOVE', { nextTileId: 18 }).success).toBe(true);
+    expect(visitor.tripSteps).toBe(2);
+    const restored = new GameState();
+    restored.restoreSnapshot(state.createSnapshot());
+    const rent = new GameEngine(restored).execute({ type: 'SETTLE_RENT', playerId: visitor.id, payload: { tileId: 18 } });
+    expect(rent.amount).toBe(fee);
+  });
+
+  it('suspends visitor rewards along with fees on a mortgaged facility', () => {
+    build('PARK');
+    state.propertyManager.getProperty(18).isMortgaged = true;
+    const points = visitor.cardPoints;
+    expect(facilityEvent(engine.settleRent(visitor, 18))).toBeUndefined();
+    expect(visitor.cardPoints).toBe(points);
+  });
+
   it('makes parks free while granting rest points and one negative immunity', () => {
     build('PARK', 1);
     const points = visitor.cardPoints;
@@ -61,13 +101,12 @@ describe('commercial facility visits', () => {
   it('boosts the next two vehicle rolls at an energy station', () => {
     build('GAS_STATION', 1);
     visitor.vehicle = 'CAR';
-    visitor.selectedDiceCount = 1;
     const result = engine.settleRent(visitor, 18);
     expect(facilityEvent(result)).toMatchObject({ buildingType: 'GAS_STATION', benefitKind: 'FUEL_BOOST', duration: 2 });
     expect(visitor.fuelBoostTurns).toBe(2);
     state.rng.int = () => 2;
     state.phase = 'PRE_ROLL_ACTION';
-    expect(engine.rollDice(visitor)).toMatchObject({ dice: [2], steps: 3, bonusSteps: 1 });
+    expect(engine.rollDice(visitor)).toMatchObject({ dice: [2, 2, 2], steps: 7, bonusSteps: 1 });
     expect(visitor.fuelBoostTurns).toBe(1);
 
     visitor.vehicle = 'ENGINEER';

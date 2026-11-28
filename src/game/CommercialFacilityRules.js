@@ -6,10 +6,28 @@ export const COMMERCIAL_FACILITY_SERVICES = {
   LAB: { icon: '🧪', name: '研究所开放日', description: '访客获得技术点券，业主同步获得专利授权收益。' }
 };
 
+const mallFeePercent = [13, 23, 38, 56, 79];
+const hotelNights = level => Math.min(3, 1 + Math.floor(level / 2));
+
+export function commercialFacilityFee(tile, property, visitor) {
+  const level = Math.max(0, Math.min(4, property.level || 0));
+  const price = tile.price || 0;
+  switch (property.buildingType) {
+    case 'MALL': return Math.round(price * mallFeePercent[level] / 100);
+    case 'HOTEL': return Math.round(price * (8 + level * 2) * hotelNights(level) / 100);
+    case 'GAS_STATION': {
+      if (!visitor?.vehicle || visitor.vehicle === 'WALK') return 0;
+      const perStep = visitor.vehicle === 'MOTOR' ? 15 : 28;
+      return Math.round(price * (2.5 + level * 1.5) / 100) + Math.max(0, visitor.tripSteps || 0) * perStep;
+    }
+    default: return 0;
+  }
+}
+
 export function applyCommercialFacilityVisit(state, { visitor, owner, tileId, property, paidAmount = 0 }) {
   const buildingType = property?.buildingType;
   const definition = COMMERCIAL_FACILITY_SERVICES[buildingType];
-  if (!definition || !visitor || !owner) return null;
+  if (!definition || !visitor || !owner || property.isMortgaged) return null;
   const level = Math.max(0, Number(property.level || 0));
   const base = {
     type: 'COMMERCIAL_FACILITY_VISITED',
@@ -39,7 +57,7 @@ export function applyCommercialFacilityVisit(state, { visitor, owner, tileId, pr
   }
 
   if (buildingType === 'HOTEL') {
-    const duration = Math.max(1, Math.min(3, Math.ceil((level + 1) / 2)));
+    const duration = hotelNights(level);
     visitor.hotelTurns = Math.max(visitor.hotelTurns || 0, duration);
     state.addLog(`🏨 ${visitor.name} 入住旅馆 ${duration} 回合。`, 'accent');
     return { ...base, benefitKind: 'HOTEL_STAY', duration, emotion: 'loss', detail: `入住 ${duration} 回合` };

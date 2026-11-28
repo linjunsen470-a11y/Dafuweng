@@ -1,4 +1,6 @@
-import {companyVisitFee} from './CompanyRules.js';
+import { isRestDay } from './CalendarRules.js';
+import { quotePropertyAction, quoteRentPayment } from './PropertyRules.js';
+import { getCompanyVisitQuote } from './CompanyRules.js';
 import { propertyLimit } from './GameRules.js';
 import { isPropertyTile } from './BoardData.js';
 
@@ -10,11 +12,6 @@ const ROAD_META = {
   COUPON_CHEST: { icon: '🎟️', label: '120 点券', score: 110, tone: 'good' },
   DOG: { icon: '🐕', label: '机械犬', score: -330, walkOnly: true, tone: 'danger' },
   NPC: { icon: '🧑‍🚀', label: '旅人赠礼', score: 90, tone: 'good' }
-};
-
-const GOD_VALUES = {
-  GREAT_FORTUNE: 170, FORTUNE: 130, LUCK: 115, EARTH: 145, ANGEL: 120,
-  MISFORTUNE: -170, GREAT_POOR: -165, SMALL_POOR: -125, BAD: -150, DEMON: -115
 };
 
 const FACILITY_VALUES = {
@@ -33,12 +30,7 @@ function effectiveToll(state, player, tileId) {
   const owner = ownerFor(state, property?.owner);
   if (!owner || owner.id === player.id || (state.gameMode === 'TEAM' && owner.teamId === player.teamId)) return 0;
   if (player.godType === 'GREAT_FORTUNE' || player.rentShieldActiveThisTurn) return 0;
-  let amount = state.propertyManager.calculateToll(tileId, state.newsEffect, state.priceIndex, player);
-  if (['MISFORTUNE', 'GREAT_POOR', 'SMALL_POOR'].includes(player.godType)) amount *= 2;
-  if (player.godType === 'FORTUNE') amount *= 0.5;
-  if (owner.skillName === '土地公庇护') amount *= 1.2;
-  if (owner.skillName === '皇家威严') amount *= 1.25;
-  return Math.max(0, Math.round(amount));
+  return quoteRentPayment(state, player, owner, tileId).amount;
 }
 
 function stoppingEvent(state, player, tileId) {
@@ -87,20 +79,9 @@ function analyzePath(state, player, path) {
       encounters.push({ ...road, tileId });
       score += road.score;
     }
-    const boardGod = state.boardGods?.find(god => god.tileId === tileId);
-    if (boardGod) {
-      const value = GOD_VALUES[boardGod.type] || 0;
-      encounters.push({ icon: boardGod.icon || (value >= 0 ? '✨' : '🌑'), label: boardGod.name || '巡游神明', score: value, tone: value >= 0 ? 'good' : 'danger', tileId });
-      score += value;
-    }
-    state.players.filter(candidate => candidate.id !== player.id && !candidate.isBankrupt && candidate.currentTile === tileId).forEach(candidate => {
-      const value = !player.godType && candidate.godType ? (GOD_VALUES[candidate.godType] || 0) * 0.55 : 0;
-      encounters.push({ icon: '🤝', label: value ? `可能沾染${candidate.name}的神明` : `与${candidate.name}擦肩`, score: value, tone: value < 0 ? 'danger' : 'neutral', tileId });
-      score += value;
-    });
-    if (player.godType === 'EARTH' && isPropertyTile(tile) && property?.owner === null) score += 115;
-    if (player.godType === 'ANGEL' && isPropertyTile(tile) && property?.owner === player.id && property.level < propertyLimit(property.buildingType, state.mapId)) score += 45;
-    if (player.godType === 'DEMON' && isPropertyTile(tile) && property?.owner !== null) score += property.owner === player.id ? -55 : 55;
+    const ownResidence = property?.owner === player.id && property.buildingType === 'RESIDENTIAL' && !property.isMortgaged;
+    if (ownResidence && player.godType === 'ANGEL' && property.level < propertyLimit(property.buildingType, state.mapId)) score += 45;
+    if (ownResidence && player.godType === 'DEMON' && property.level > 0) score -= 55;
     if (player.vehicle === 'ENGINEER' && isPropertyTile(tile) && property?.owner !== null && property.owner !== player.id && property.level > 0) score += 45;
   });
 
@@ -114,7 +95,7 @@ function analyzePath(state, player, path) {
   let outcomeIcon = destination?.icon || '📍';
   if (isPropertyTile(destination)) {
     if (property?.owner === null) {
-      purchasePrice = Number(destination.price || 0);
+      purchasePrice = quotePropertyAction(state, player, destinationId);
       const groupOwned = state.mapDefinition.tiles.filter(tile => tile.group === destination.group && state.propertyManager.getProperty(tile.id)?.owner === player.id).length;
       const affordable = player.cash >= purchasePrice;
       score += affordable ? 90 + groupOwned * 28 : 16;
@@ -134,13 +115,16 @@ function analyzePath(state, player, path) {
       outcome = toll ? `预计租金 ${money(toll)}` : '免租通行';
       outcomeIcon = toll ? '💸' : '🛡️';
     }
+  } else if (isRestDay(state) && ['BANK', 'STOCK'].includes(destination?.type)) {
+    outcome = '休息日停业';
   } else {
     score += FACILITY_VALUES[destination?.type] || 0;
     outcome = destination?.desc || destination?.name || '平稳落地';
     const company = destination?.companyId && state.companyManager?.get(destination.companyId);
     if (company) {
-      const fee = companyVisitFee(company, player, state.priceIndex);
-      outcome = company.chairmanId === player.id ? '董事长免服务费' : `预计服务费 ${money(fee)}`;
+      const { fee, service, exempt } = getCompanyVisitQuote(state, company, player, (player.tripSteps || 0) + path.length);
+      outcome = exempt ? '董事长免服务费' : `${service} · 预计服务费 ${money(fee)}`;
+      score -= fee * 0.18;
     }
   }
   score -= path.length * 0.5;

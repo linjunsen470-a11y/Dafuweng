@@ -10,6 +10,12 @@
 }
 .modal:not(#modal-land) .modal-header { gap: 8px; padding: 8px 10px; border-radius: 12px 12px 4px 4px; }
 .rules-help-modal { z-index: 101; }
+@media (max-width: 570px) {
+  .research-lab-footer .research-start, .research-lab-footer .research-expand {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}
 .modal:not(#modal-land) .modal-header h2 { font-size: clamp(1.04rem, 2vw, 1.4rem); }
 .modal .close-modal { flex-shrink: 0; width: 36px; min-height: 36px; }
 :where(.modal) :is(

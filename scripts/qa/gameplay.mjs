@@ -23,7 +23,7 @@ async function runTest() {
   console.log('🚀 Starting Detailed Puppeteer Automated Test for 3D Monopoly...');
 
   const viteServer = await createServer({
-    server: { host: '127.0.0.1', port: 5173, strictPort: true, hmr: false, watch: null }
+    server: { host: '127.0.0.1', hmr: false, watch: null }
   });
   await viteServer.listen();
 
@@ -41,6 +41,15 @@ async function runTest() {
   });
 
   const page = await browser.newPage();
+  const clickHudButton = async selector => {
+    await page.waitForFunction(id => {
+      const button = document.querySelector(id);
+      if (!button || button.disabled || button.closest('[inert]')) return false;
+      const rect = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+    }, {}, selector);
+    await page.click(selector);
+  };
   const clickTool = async selector => {
     await page.click('#btn-mobile-tools');
     await page.click(selector);
@@ -87,8 +96,9 @@ async function runTest() {
   });
 
   try {
-    console.log('\n--- Step 1: Navigating to http://localhost:5173/ ---');
-    await page.goto('http://localhost:5173/', { waitUntil: 'networkidle0', timeout: 120000 });
+    const gameUrl = viteServer.resolvedUrls.local[0];
+    console.log(`\n--- Step 1: Navigating to ${gameUrl} ---`);
+    await page.goto(gameUrl, { waitUntil: 'networkidle0', timeout: 120000 });
     await page.evaluate(() => {
       localStorage.setItem('fortune-empire:tutorial-seen', '1');
       document.querySelector('.rules-help-modal')?.remove();
@@ -256,39 +266,55 @@ async function runTest() {
     await page.evaluate(() => window.__e2eQuestUI.clear());
     console.log('✅ Quest assignment, progress bar, deadline context, completion reward, and character response rendered.');
 
-    console.log('\n--- Step 3-God: Testing differentiated roaming gods ---');
-    await page.evaluate(async () => {
-      const [{ GameState }, { UIRenderer }, { PresentationUI }, godRules] = await Promise.all([
-        import('/src/game/GameState.js'), import('/src/ui/UIRenderer.js'), import('/src/ui/PresentationUI.js'), import('/src/game/GodRules.js')
+    console.log('\n--- Step 3-God: Testing a calendar-bound spirit ---');
+    const spiritTelemetry = await page.evaluate(async () => {
+      const [{ GameState }, { GameEngine }, { UIRenderer }, { PresentationUI }] = await Promise.all([
+        import('/src/game/GameState.js'), import('/src/game/GameEngine.js'),
+        import('/src/ui/UIRenderer.js'), import('/src/ui/PresentationUI.js')
       ]);
       const state = new GameState({ seed: 8129 });
       state.setupGame([
         { profileIndex: 0, name: '精灵测试员', isAI: false },
-        { profileIndex: 1, name: '转移目标', isAI: true },
-        { profileIndex: 2, name: '电脑乙', isAI: true },
-        { profileIndex: 3, name: '电脑丙', isAI: true }
-      ], 30000);
-      godRules.attachGod(state.players[0], 'GREAT_FORTUNE', 5);
-      new UIRenderer(state).renderPlayersList();
-      window.__e2eGodUI = new PresentationUI();
-      window.__e2eGodUI.presentDomainEvent({
-        type: 'BOARD_GOD_COLLECTED', playerId: 0, godType: 'GREAT_FORTUNE', godName: '大福精灵', icon: '💰', tone: 'gold', duration: 5
-      }, state);
-      window.__e2eGodTelemetry = { rules: Object.keys(godRules.GOD_RULES).length };
+        { profileIndex: 1, name: '电脑乙', isAI: true }
+      ], 30000, { mapId: 'city-loop' });
+      const engine = new GameEngine(state);
+      const hud = new UIRenderer(state);
+      const ui = new PresentationUI();
+      window.__e2eGodUI = ui;
+      function readSpirit(event) {
+        if (!event) throw new Error('Expected spirit event was not emitted by the engine');
+        hud.renderPlayersList();
+        ui.presentDomainEvent(event, state);
+        return {
+          buff: document.querySelector('.player-card .buff-tag')?.textContent,
+          toast: document.querySelector('.presentation-toast')?.textContent
+        };
+      }
+      const shrine = state.mapDefinition.tiles.find(tile => tile.type === 'GOD_MISFORTUNE');
+      engine.execute({ type: 'TELEPORT_PLAYER', payload: { tileId: shrine.id } });
+      const visit = engine.execute({ type: 'RESOLVE_LANDING', payload: { tileId: shrine.id } });
+      const arrival = readSpirit(visit.events.find(event => event.type === 'STATUS_APPLIED'));
+      let transition;
+      for (let day = 0; day < 5; day++) {
+        if (day > 0) engine.execute({ type: 'TELEPORT_PLAYER', payload: { tileId: 0 } });
+        const result = engine.execute({ type: 'END_TURN' });
+        if (!result.success) throw new Error(result.reason);
+        transition = result.events.find(event => event.type === 'GOD_TRANSFORMED');
+        if (transition && day !== 4) throw new Error('Spirit transformed before the fifth day ended');
+      }
+      return { arrival, transformed: readSpirit(transition) };
     });
-    await page.waitForFunction(() => document.querySelector('.player-card .buff-tag')?.textContent.includes('大福精灵')
-      && document.querySelector('.presentation-toast')?.textContent.includes('邂逅巡游精灵'));
-    const godTelemetry = await page.evaluate(() => ({
-      ...window.__e2eGodTelemetry,
-      buff: document.querySelector('.player-card .buff-tag')?.textContent,
-      title: document.querySelector('.presentation-toast strong')?.textContent
-    }));
-    if (godTelemetry.rules !== 8 || !godTelemetry.buff.includes('5T') || !godTelemetry.title.includes('邂逅巡游精灵')) {
-      throw new Error(`Roaming god presentation mismatch: ${JSON.stringify(godTelemetry)}`);
+    for (const [stage, name, title] of [
+      [spiritTelemetry.arrival, '逆潮影', '精灵附身'],
+      [spiritTelemetry.transformed, '雾蚀蛾', '精灵化形']
+    ]) {
+      if (!stage.buff?.includes(name) || !/5\s*天/.test(stage.buff) || !stage.toast?.includes(title)) {
+        throw new Error(`Spirit HUD mismatch: ${JSON.stringify(stage)}`);
+      }
     }
-    await page.screenshot({ path: artifact('test_step_roaming_gods.png') });
+    await page.screenshot({ path: artifact('test_step_possession.png') });
     await page.evaluate(() => window.__e2eGodUI.clear());
-    console.log('✅ Eight god rules, named HUD buff, duration, collision toast, and character response rendered.');
+    console.log('✅ Landing and fifth-day transformation rendered with names and remaining days.');
 
     console.log('\n--- Step 3a: Testing 120-node flagship map navigation ---');
     const mapTelemetry = await page.evaluate(() => ({
@@ -491,18 +517,16 @@ async function runTest() {
     console.log('✅ Debt gap, liquidity portfolio, staged actions, outcome, and bankruptcy confirmation rendered.');
 
     console.log('\n--- Step 4: Testing Stock Market Modal ---');
-    await page.click('#btn-stock-market');
-    await page.waitForSelector('#modal-stock:not(.hidden)', { timeout: 3000 });
+    await clickHudButton('#btn-stock-market');
+    await page.waitForSelector('#modal-stock:not(.hidden)', { visible: true });
     console.log('✅ Stock Market modal opened.');
     
-    // Check stock items & buy/sell
     const stockItems = await page.$$('.stock-item');
-    console.log(`Found ${stockItems.length} stocks in stock market list.`);
-    if (stockItems.length > 0) {
-      await stockItems[0].click();
-      await page.click('#btn-stock-buy');
-      console.log('✅ Clicked Buy stock button.');
-    }
+    if (!stockItems.length) throw new Error('The market opened without quotes');
+    await stockItems[0].click();
+    const beforeShares = await page.$eval('#stock-holding-count', el => Number(el.textContent));
+    await page.click('#btn-stock-buy');
+    await page.waitForFunction(before => Number(document.getElementById('stock-holding-count').textContent) > before, {}, beforeShares);
     await page.evaluate(async () => {
       const [{ GameState }, { GameEngine }, { StockUI }] = await Promise.all([
         import('/src/game/GameState.js'), import('/src/game/GameEngine.js'), import('/src/ui/StockUI.js')
@@ -566,8 +590,8 @@ async function runTest() {
     console.log('✅ Limited shelf, visit bonus, discount, purchase, and next-round refresh messaging rendered.');
 
     console.log('\n--- Step 5: Testing Card Shop Modal ---');
-    await page.click('#btn-card-shop');
-    await page.waitForSelector('#modal-shop:not(.hidden)', { timeout: 3000 });
+    await clickHudButton('#btn-card-shop');
+    await page.waitForSelector('#modal-shop:not(.hidden)', { visible: true });
     console.log('✅ Card Shop modal opened.');
     const shopCards = await page.$$('#shop-card-grid .strategy-card');
     console.log(`Found ${shopCards.length} items in Card Shop.`);
@@ -576,7 +600,7 @@ async function runTest() {
     console.log('✅ Card Shop modal closed.');
 
     console.log('\n--- Step 6: Testing Inventory Modal ---');
-    await page.click('#btn-use-card');
+    await clickHudButton('#btn-use-card');
     await page.waitForSelector('#modal-inventory:not(.hidden)', { timeout: 3000 });
     console.log('✅ Inventory modal opened.');
     await page.click('#inventory-modal-close');
@@ -619,10 +643,15 @@ async function runTest() {
     console.log('\n--- Step 6c: Testing Player Asset Market ---');
     await clickTool('#btn-market');
     await page.waitForSelector('#modal-market:not(.hidden)', { timeout: 3000 });
+    await page.evaluate(async () => {
+      const { MarketUI } = await import('/src/ui/MarketUI.js');
+      const fixture = window.__e2eAssetFixture;
+      new MarketUI(fixture.gameState, fixture.engine, null).show();
+    });
     await page.click('[data-market-tab="ASSETS"]');
     await page.waitForSelector('.market-asset-row', { timeout: 3000 });
-    const listingButton = await page.$('.market-asset-row [data-market-action="LIST"]');
-    if (!listingButton) throw new Error('Expected at least one market-listable starting asset.');
+    const listingButton = await page.$('.market-asset-row [data-market-action="LIST"][data-kind="PROPERTY"]');
+    if (!listingButton) throw new Error('Expected a cash listing for an owned property.');
     await listingButton.click();
     await page.click('[data-market-tab="OFFERS"]');
     await page.waitForSelector('.market-offer-card [data-market-action="CANCEL"]', { timeout: 3000 });
@@ -654,7 +683,6 @@ async function runTest() {
     await page.waitForSelector('.minigame-modal[data-game-id="HARBOR_SORT"] .harbor-cargo');
     await page.click('.harbor-bins [data-bin="COLD"]');
     await page.waitForFunction(() => document.querySelector('.minigame-score span')?.textContent === '10');
-    await page.click('.minigame-skip');
     await page.waitForSelector('.minigame-claim');
     await page.screenshot({ path: artifact('test_step_minigame_harbor.png') });
     await page.click('.minigame-claim');
@@ -665,7 +693,6 @@ async function runTest() {
     await page.waitForSelector('.minigame-modal[data-game-id="SKY_COINS"] .sky-object[data-kind="COIN"]');
     await page.click('.sky-object[data-kind="COIN"]');
     await page.waitForFunction(() => Number(document.querySelector('.minigame-score span')?.textContent) >= 10);
-    await page.click('.minigame-skip');
     await page.waitForSelector('.minigame-claim');
     await page.screenshot({ path: artifact('test_step_minigame_sky.png') });
     await page.click('.minigame-claim');
@@ -682,8 +709,7 @@ async function runTest() {
     await page.click('.route-beacons [data-direction="0"]');
     await page.click('.route-beacons [data-direction="2"]');
     await page.waitForFunction(() => document.querySelector('.minigame-score span')?.textContent === '20');
-    await page.click('.minigame-skip');
-    await page.waitForSelector('.minigame-claim');
+    await page.waitForSelector('.minigame-claim', { timeout: 45000 });
     await page.screenshot({ path: artifact('test_step_minigame_route.png') });
     await page.click('.minigame-claim');
     await page.waitForSelector('.minigame-modal', { hidden: true });
@@ -800,6 +826,7 @@ async function runTest() {
 
   } catch (err) {
     console.error('❌ Test failed with error:', err);
+    console.error('Visible dialogs:', await page.$$eval('.modal:not(.hidden)', dialogs => dialogs.map(el => el.id || el.className)));
     pageErrors.push(err.toString());
     process.exitCode = 1;
   } finally {

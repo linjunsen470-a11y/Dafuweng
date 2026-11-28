@@ -12,7 +12,6 @@ export class PawnManager {
     this.boardBuilder = boardBuilder;
     this.pawns = [];
     this.godAuraMeshes = new Map();
-    this.boardGodMeshes = new Map();
   }
 
   createPlayerPawns(playerConfigs) {
@@ -125,7 +124,7 @@ export class PawnManager {
   }
 
   reactToEvent(event) {
-    if(['GOD_TURN_EFFECT','BOARD_GOD_COLLECTED','GOD_ATTACHED','GOD_TRANSFERRED'].includes(event.type)){
+    if(['GOD_TRANSFORMED','STATUS_APPLIED'].includes(event.type)){
       const pawn=this.pawns[event.playerId ?? event.toPlayerId];
       if(pawn && !document.documentElement.classList.contains('reduce-motion'))
         this.scene3D.createSparkles(pawn.mesh.position,spiritColor(event.godType ?? event.status),12);
@@ -147,11 +146,9 @@ export class PawnManager {
       if (pawn.characterMesh?.cityRig) disposeCityCharacter(pawn.characterMesh);
       this.scene3D.scene.remove(pawn.mesh);
     });
-    this.boardGodMeshes.forEach(releaseSpirit);
     this.godAuraMeshes.forEach(releaseSpirit);
     this.pawns = [];
     this.godAuraMeshes.clear();
-    this.boardGodMeshes.clear();
   }
 
   createCharacterStandee(profile, onReady) {
@@ -641,30 +638,6 @@ export class PawnManager {
       this.updateGodAura(player.id, player.godType);
       if (player.isBankrupt) this.setBankrupt(player.id);
     });
-    this.syncBoardGods(gameState.boardGods || []);
-  }
-
-  syncBoardGods(boardGods) {
-    const activeIds = new Set(boardGods.map(god => god.id));
-    this.boardGodMeshes.forEach((mesh, id) => {
-      if (!activeIds.has(id)) {
-        releaseSpirit(mesh);
-        this.boardGodMeshes.delete(id);
-      }
-    });
-    boardGods.forEach((god,index)=>{
-      const point=this.boardBuilder.tilePositions[god.tileId];
-      if(!point)return;
-      let group=this.boardGodMeshes.get(god.id);
-      if(!group || group.userData.type!==god.type){
-        if(group)releaseSpirit(group);
-        group=createSpirit(god.type,index*1.7);
-        group.position.copy(point);
-        this.scene3D.scene.add(group);
-        this.boardGodMeshes.set(god.id,group);
-      }
-      group.userData.tilePosition=point;
-    });
   }
 
   updateGodAura(playerIndex,godType) {
@@ -674,7 +647,7 @@ export class PawnManager {
     if(old && old.userData.type===godType)return;
     if(old){releaseSpirit(old);this.godAuraMeshes.delete(playerIndex);}
     if(!godType)return;
-    const group=createSpirit(godType,playerIndex*.74,true);
+    const group=createSpirit(godType,playerIndex*.74);
     group.scale.setScalar(.74);
     group.position.set(.86,1.75,-.26);
     pawn.mesh.add(group);

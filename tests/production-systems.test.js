@@ -4,7 +4,7 @@ import { GameEngine } from '../src/game/GameEngine.js';
 import { MAP_DEFINITIONS } from '../src/game/MapData.js';
 import { BUILDINGS, COMPANIES, GODS, ITEMS, MAGIC_CONDITIONS, MAGIC_EFFECTS, MINIGAMES } from '../src/game/ContentRegistry.js';
 import { CHANCE_CARDS, NEWS_EVENTS } from '../src/game/EventManager.js';
-import { CARD_CAPACITY, ITEM_CAPACITY } from '../src/game/InventoryManager.js';
+import { CARD_CAPACITY, PER_ITEM_CAPACITY } from '../src/game/InventoryManager.js';
 
 function setup(mapId = 'fortune-crossroads', profiles = [0, 1]) {
   const state = new GameState({ seed: 24680, maxRounds: 40 });
@@ -63,12 +63,16 @@ describe('production economy vertical slice', () => {
   it('enforces separate card and item capacities and supports buying and selling', () => {
     const { state, engine, players: [player] } = setup();
     player.cardPoints = 1000;
-    while (player.items.length < ITEM_CAPACITY) expect(state.inventoryManager.addItem(player, 'BARRIER').success).toBe(true);
-    expect(state.inventoryManager.addItem(player, 'MOTOR')).toMatchObject({ success: false, reason: '道具栏已满' });
+    player.items = Array(PER_ITEM_CAPACITY).fill('BARRIER');
+    expect(engine.buyItem(player, 'BARRIER')).toMatchObject({ success: false, reason: '该道具已达持有上限' });
+    expect(player.cardPoints).toBe(1000);
+    expect(state.inventoryManager.addItem(player, 'MOTOR').success).toBe(true);
+    expect(player.items).toHaveLength(9);
     player.items.length = 0;
     expect(engine.buyItem(player, 'MOTOR')).toMatchObject({ success: true, cost: 80 });
     expect(engine.sellInventory(player, 'ITEM', 'MOTOR')).toMatchObject({ success: true, revenue: 40 });
     player.cards = Array(CARD_CAPACITY).fill('REMOTE_DICE');
+    expect(engine.buyCard(player, 'REMOTE_DICE')).toMatchObject({ success: false, reason: '卡片栏已满' });
     expect(player.cards).toHaveLength(8);
   });
 
@@ -156,7 +160,8 @@ describe('V11 persistence contract', () => {
   it('round-trips production systems and news history while migrating V4 defaults', () => {
     const { state, engine, players } = setup();
     state.roadEntities.push({ id: 'R1', type: 'DOG', tileId: 4, ownerId: null });
-    state.marketOffers.push({ id: 'O1', sellerId: 0, kind: 'CARD', contentId: 'REMOTE_DICE', price: 20 });
+    state.propertyManager.buyProperty(3, players[0].id);
+    state.marketOffers.push({ id: 'O1', sellerId: 0, kind: 'PROPERTY', contentId: 3, price: state.getTile(3).price });
     state.propertyManager.buyProperty(1, players[0].id);
     engine.startAuction(players[0], 1, 500);
     state.minigameState = { playerId: players[0].id, gameId: 'HARBOR_SORT', tileId: 24, status: 'OPEN' };

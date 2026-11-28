@@ -29,10 +29,8 @@
 .hud-layer .current-turn-banner { align-self:center; max-width:95px; width:auto; max-height:36px; overflow:auto; font-size:11px; line-height:14px; margin:0; padding:2px; }
 .hud-layer .action-buttons { width:auto; grid-template-columns:auto 1.3fr 1fr 1fr 1fr; align-items:stretch; gap:3px; }
 .hud-layer .action-buttons .btn-action { min-height:36px; padding:3px; font-size:11px; gap:1px; }
-.hud-layer .action-buttons .dice-count-control { display:flex; flex-direction:row; gap:1px; padding:1px; min-height:0; }
-[data-dice] { border:0; background:transparent; color:var(--ink); align-self:center; font:21px/1.2 sans-serif; padding:2px; cursor:pointer; }
-[data-dice]:disabled { opacity:.35; }
-[data-dice][aria-pressed=true] { background:var(--honey); border-radius:4px; }
+.hud-layer .vehicle-dice { align-self:center; white-space:nowrap; color:var(--ink); font-size:12px; }
+.hud-layer .vehicle-dice output { font-weight:800; }
 .hud-layer #btn-roll { box-shadow:0 2px 0 #995522; font-weight:900; }
 @keyframes roll-glow { 50% { box-shadow:0 2px 0 #995522,0 0 8px 2px #f7af3b; } }
 @media(prefers-reduced-motion:no-preference) {

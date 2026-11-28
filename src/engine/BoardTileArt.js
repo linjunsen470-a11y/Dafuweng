@@ -193,7 +193,7 @@ function drawPropertyTile(ctx, tileData, districtColor, ownerColor, level) {
   ctx.lineWidth = 7;
   ctx.strokeStyle = 'rgba(54, 28, 10, 0.78)';
   const headerText = ownerCss
-    ? (level > 0 ? '★'.repeat(Math.min(5, level)) : '⚑ 已购')
+    ? (level > 0 ? '★'.repeat(Math.min(6, level)) : '⚑ 已购')
     : (isBig ? '★ 商业地' : `#${tileData.id}`);
   ctx.strokeText(headerText, 192, 80);
   ctx.fillStyle = ownerCss && level > 0 ? '#ffe45e' : '#ffffff';

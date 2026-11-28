@@ -1,3 +1,4 @@
+import { isRestDay } from './CalendarRules.js';
 import { TileType, isPropertyTile } from './BoardData.js';
 import { cardManager } from './CardManager.js';
 
@@ -17,6 +18,9 @@ export class CardRules {
     }
     if (!player.cards.includes(cardId)) {
       return { type: 'USE_CARD', enabled: false, reason: '背包中没有这张卡片', targets: [] };
+    }
+    if (card.targetType === 'STOCK' && isRestDay(this.gameState)) {
+      return { type: 'USE_CARD', enabled: false, reason: '休息日股市休市', targets: [] };
     }
     const targets = this.getTargets(player, card);
     if (card.targetType !== 'NONE' && targets.length === 0) {

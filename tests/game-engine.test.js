@@ -33,9 +33,9 @@ describe('GameEngine landing commands', () => {
     expect(buyer.cash).toBe(cash);
   });
 
-  it('upgrades owned property through level five and then reports max level', () => {
+  it('upgrades owned property through level six and then reports max level', () => {
     state.propertyManager.buyProperty(1, buyer.id);
-    for (let expectedLevel = 1; expectedLevel <= 5; expectedLevel++) {
+    for (let expectedLevel = 1; expectedLevel <= 6; expectedLevel++) {
       const result = engine.upgradeProperty(buyer, 1);
       expect(result).toMatchObject({ success: true, level: expectedLevel });
     }
@@ -57,7 +57,7 @@ describe('GameEngine landing commands', () => {
     expect(bank).toMatchObject({ type: 'OPEN_BANK', cash: 20000, deposit: 0 });
     const spirit = engine.resolveSpecialLanding(buyer, 26);
     expect(spirit).toMatchObject({ type: 'STATUS_APPLIED', status: 'BAD' });
-    expect(buyer.godTurns).toBe(3);
+    expect(buyer.godTurns).toBe(5);
   });
 
   it('resolves coupon, fortune-star, and monster landmarks on the crossroads map', () => {

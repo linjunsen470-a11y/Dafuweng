@@ -14,25 +14,18 @@ describe('P0 Features Validation', () => {
     expect(TAIWAN_MAP.tiles).toHaveLength(40);
   });
 
-  it('calculates dynamic price index based on round progression', () => {
+  it('keeps calendar prices stable as rounds advance without growth', () => {
     const state = new GameState({ seed: 42 });
-    state.round = 1;
-    expect(state.priceIndex).toBe(1.0);
-    state.round = 6;
-    expect(state.priceIndex).toBe(1.2);
-    state.round = 11;
-    expect(state.priceIndex).toBe(1.4);
     state.round = 21;
-    expect(state.priceIndex).toBe(1.8);
+    expect(state.priceIndex).toBe(1);
   });
 
-  it('supports five built levels above a vacant lot', () => {
+  it('restores a five-storey save and charges for the new sixth storey', () => {
     const state = new GameState({ seed: 42 });
     state.setupGame([
       { profileIndex: 0, name: '林小满', isAI: false },
       { profileIndex: 1, name: '顾田野', isAI: true }
     ]);
-    const engine = new GameEngine(state);
     state.propertyManager.buyProperty(1, 0);
 
     for (let level = 1; level <= 5; level++) {
@@ -44,12 +37,18 @@ describe('P0 Features Validation', () => {
     const restored = new GameState();
     restored.restoreSnapshot(state.createSnapshot());
     expect(restored.propertyManager.getProperty(1)).toMatchObject({owner:0, level:5});
-    const rents = restored.propertyManager.calculateToll(1);
+    const engine = new GameEngine(restored);
+    const player = restored.players[0];
+    player.currentTile = 1;
+    restored.phase = 'LANDING_ACTION';
+    const cash = player.cash;
+    const upgrade = engine.execute({ type: 'UPGRADE_PROPERTY', playerId: player.id, payload: { tileId: 1 } });
+    expect(upgrade).toMatchObject({ success: true, level: 6, cost: 1275 });
+    expect(player.cash).toBe(cash - 1275);
+    expect(restored.propertyManager.calculateToll(1)).toBe(4000);
+    expect(engine.upgradeProperty(player, 1).success).toBe(false);
     expect(restored.propertyManager.demolishProperty(1)).toBe(true);
-    expect(restored.propertyManager.getProperty(1).level).toBe(4);
-    expect(rents).toBeGreaterThan(restored.propertyManager.calculateToll(1));
-    // Level five is the cap
-    expect(state.propertyManager.upgradeProperty(1)).toBe(false);
+    expect(restored.propertyManager.calculateToll(1)).toBe(3100);
   });
 
   it('runs 20 games on Taiwan map with 4 players and 30 cards without error', () => {

@@ -30,9 +30,9 @@ function getBadgeTexture(ownerColor, level, buildingType) {
   canvas.height = 96;
   const ctx = canvas.getContext('2d');
 
-  const isMax = level >= 5;
+  const isMax = level >= 6;
   const commLabel = COMMERCIAL_LABELS[buildingType];
-  const stars = level > 0 ? '★'.repeat(Math.min(5, level)) : '';
+  const stars = level > 0 ? '★'.repeat(Math.min(6, level)) : '';
   const text = commLabel
     ? (level > 1 && buildingType !== 'PARK' && buildingType !== 'GAS_STATION' ? `${commLabel} ${stars}` : commLabel)
     : (level === 0 ? '⚑ 空地' : stars);

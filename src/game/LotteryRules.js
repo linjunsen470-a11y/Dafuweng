@@ -1,3 +1,5 @@
+import { DIVIDEND_DAY, daysUntil } from './CalendarRules.js';
+
 export const LOTTERY_NUMBER_COUNT = 10;
 export const LOTTERY_TICKET_PRICE = 200;
 export const LOTTERY_MAX_SELECTION = 3;
@@ -22,8 +24,6 @@ export function getLotteryOffer(state, player) {
       holderNames: [...new Set(entries.map(ticket => state.players[ticket.playerId]?.name).filter(Boolean))]
     };
   });
-  const cycle = Math.max(1, Number(state.economicCycle?.roundsPerPeriod) || 5);
-  const roundsUntilDraw = (cycle - (state.round % cycle)) % cycle;
   const availableCounts = numbers.filter(item => !item.owned).map(item => item.ticketCount);
   const minimumCrowd = availableCounts.length ? Math.min(...availableCounts) : 0;
   return {
@@ -33,7 +33,7 @@ export function getLotteryOffer(state, player) {
     lastNumber: state.lottery?.lastNumber ?? null,
     ownNumbers,
     totalTickets: tickets.length,
-    roundsUntilDraw,
+    daysUntilDraw: daysUntil(state, DIVIDEND_DAY),
     numbers,
     recommendedNumbers: numbers.filter(item => !item.owned && item.ticketCount === minimumCrowd).map(item => item.number)
   };

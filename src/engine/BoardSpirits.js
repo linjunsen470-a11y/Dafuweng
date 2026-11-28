@@ -7,7 +7,7 @@ const aliases = { SMALL_FORTUNE: 'FORTUNE', GREAT_POOR: 'MISFORTUNE', SMALL_POOR
 let silhouettes;
 export function spiritColor(type) { return colors[aliases[type] || type] ?? 0xffc660; }
 
-export function createSpirit(type, phase = 0, attached = false) {
+export function createSpirit(type, phase = 0) {
   const kind = aliases[type] || type;
   const group = new THREE.Group();
   Object.assign(group.userData, { type, phase });
@@ -15,27 +15,25 @@ export function createSpirit(type, phase = 0, attached = false) {
   marker.position.y = 0.45;
   group.add(marker);
 
-  if (attached) {
-    const dark = ['MISFORTUNE', 'BAD', 'DEMON'].includes(kind);
-    const ornament = new THREE.Group();
-    if (dark) {
-      // Adorable grumpy purple storm-cloud with yellow lightning bolts
-      const cloud = createVFXSprite('storm_cloud', { scale: 1.55, opacity: 0.96 });
-      cloud.position.set(0, 1.35, 0);
-      const glow = createVFXSprite('aura', { scale: 1.4, additive: true, opacity: 0.42, color: 0xa46ef5 });
-      glow.position.set(0, 0.75, 0);
-      ornament.add(cloud, glow);
-    } else {
-      // Radiant golden wings + twinkling fortune halo
-      const wings = createVFXSprite('angel_wings', { scale: 1.45, opacity: 0.95 });
-      wings.position.set(0, 1.25, 0);
-      const stars = createVFXSprite('star', { scale: 1.35, additive: true, opacity: 0.85, color: 0xffe578 });
-      stars.position.set(0, 0.78, 0);
-      ornament.add(wings, stars);
-    }
-    group.add(ornament);
-    group.userData.ornament = ornament;
+  const dark = ['MISFORTUNE', 'BAD', 'DEMON'].includes(kind);
+  const ornament = new THREE.Group();
+  if (dark) {
+    // Adorable grumpy purple storm-cloud with yellow lightning bolts
+    const cloud = createVFXSprite('storm_cloud', { scale: 1.55, opacity: 0.96 });
+    cloud.position.set(0, 1.35, 0);
+    const glow = createVFXSprite('aura', { scale: 1.4, additive: true, opacity: 0.42, color: 0xa46ef5 });
+    glow.position.set(0, 0.75, 0);
+    ornament.add(cloud, glow);
+  } else {
+    // Radiant golden wings + twinkling fortune halo
+    const wings = createVFXSprite('angel_wings', { scale: 1.45, opacity: 0.95 });
+    wings.position.set(0, 1.25, 0);
+    const stars = createVFXSprite('star', { scale: 1.35, additive: true, opacity: 0.85, color: 0xffe578 });
+    stars.position.set(0, 0.78, 0);
+    ornament.add(wings, stars);
   }
+  group.add(ornament);
+  group.userData.ornament = ornament;
 
   silhouettes ??= new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}assets/models/board-spirits.glb`).catch(() => { silhouettes = null; return null; });
   silhouettes.then(pack => {
@@ -60,12 +58,6 @@ export function releaseSpirit(group) {
 }
 
 export function animateSpirits(manager, time, reduced) {
-  for (const group of manager.boardGodMeshes.values()) {
-    const t = reduced ? 0 : time * 0.55 + group.userData.phase;
-    const goal = group.userData.tilePosition;
-    if (goal) { group.position.lerp(goal, reduced ? 1 : 0.18); group.position.y = goal.y + 0.50 + (reduced ? 0 : 0.15 * Math.sin(t)); }
-    group.rotation.y = (manager.harborFacing || 0) + 0.18 * Math.sin(t);
-  }
   for (const group of manager.godAuraMeshes.values()) {
     const t = reduced ? 0 : time * 0.45 + group.userData.phase;
     const ornament = group.userData.ornament;

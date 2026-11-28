@@ -53,7 +53,7 @@ export class LotteryUI {
       const render = () => {
         const preview = getLotteryPurchasePreview(state, player, selections);
         overlay.querySelector('.lottery-jackpot strong').textContent = money(preview.pot);
-        overlay.querySelector('.lottery-jackpot em').textContent = preview.roundsUntilDraw === 0 ? '本轮结束开奖' : `${preview.roundsUntilDraw} 轮后开奖`;
+        overlay.querySelector('.lottery-jackpot em').textContent = preview.daysUntilDraw === 0 ? '今日收盘开奖' : `${preview.daysUntilDraw} 天后开奖`;
         overlay.querySelector('.lottery-intel-grid').innerHTML = `
           <div><small>全场票数</small><strong>${preview.totalTickets}</strong></div>
           <div><small>上期号码</small><strong>${preview.lastNumber ?? '—'}</strong></div>

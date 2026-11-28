@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { GameState } from '../src/game/GameState.js';
 import { GameEngine } from '../src/game/GameEngine.js';
-import { ITEM_CAPACITY } from '../src/game/InventoryManager.js';
-import { chooseAIResearchProject, getResearchProjectPreview, getResearchProjectViews } from '../src/game/ResearchRules.js';
+import { PER_ITEM_CAPACITY } from '../src/game/InventoryManager.js';
+import { chooseAILabAction, chooseAIResearchProject, getResearchProjectPreview, getResearchProjectViews, labExpansionCost } from '../src/game/ResearchRules.js';
 
 function setup() {
   const state = new GameState({ seed: 1608 });
@@ -35,11 +35,24 @@ describe('research laboratory decision model', () => {
     expect(nuclear).toMatchObject({ unlocked: true, enabled: true, researchLevel: 5, rounds: 3, accelerated: true });
   });
 
+  it('can expand a visited lab and unlock the next original project through normal landing commands', () => {
+    const { state, player, engine, tileId } = setup();
+    state.phase = 'LANDING_ACTION';
+    player.currentTile = tileId;
+    player.items.push('ROBOT_WORKER');
+    expect(engine.inspectLanding(player, tileId).kind).toBe('LAB');
+    const cost = labExpansionCost(engine, player, tileId);
+    expect(engine.execute(chooseAILabAction(engine, player, tileId))).toMatchObject({ type: 'PROPERTY_UPGRADED', cost });
+    expect(getResearchProjectPreview(state, player, tileId, 'TIME_MACHINE')).toMatchObject({ name: '时序回溯器', enabled: true });
+  });
+
   it('blocks guaranteed delivery loss when the technology inventory is full', () => {
     const { state, engine, player, tileId } = setup();
-    player.items = Array(ITEM_CAPACITY).fill('BARRIER');
-    expect(getResearchProjectPreview(state, player, tileId, 'ROBOT_WORKER')).toMatchObject({ enabled: false, reason: '科技道具栏已满' });
-    expect(engine.startResearch(player, tileId, 'ROBOT_WORKER')).toMatchObject({ success: false, reason: '科技道具栏已满' });
+    player.items = Array(PER_ITEM_CAPACITY).fill('BARRIER');
+    expect(getResearchProjectPreview(state, player, tileId, 'ROBOT_WORKER').enabled).toBe(true);
+    player.items.push(...Array(PER_ITEM_CAPACITY).fill('ROBOT_WORKER'));
+    expect(getResearchProjectPreview(state, player, tileId, 'ROBOT_WORKER')).toMatchObject({ enabled: false, reason: '该道具已达持有上限' });
+    expect(engine.startResearch(player, tileId, 'ROBOT_WORKER')).toMatchObject({ success: false, reason: '该道具已达持有上限' });
     expect(state.researchTasks).toHaveLength(0);
   });
 

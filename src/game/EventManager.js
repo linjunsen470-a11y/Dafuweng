@@ -1,3 +1,4 @@
+import { isRestDay } from './CalendarRules.js';
 import { captureNewsMetrics, getNewsPresentation, summarizeNewsImpact } from './NewsRules.js';
 
 /**
@@ -22,6 +23,7 @@ const RAW_NEWS_EVENTS = [
     }
   },
   {
+    requiresOpenExchange: true,
     title: '股神喝醉按错键，大盘全线暴涨！',
     desc: '交易所锣鼓喧天，全场所有股票齐刷刷拉升 +10%，股民集体欢呼！',
     effect: (gameState) => {
@@ -45,16 +47,19 @@ const RAW_NEWS_EVENTS = [
     effect: (gameState) => gameState.players.filter(p => !p.isBankrupt).forEach(p => p.cash += 600)
   },
   {
+    requiresOpenExchange: true,
     title: '油田漏勺闹乌龙，能源股大跳水！',
     desc: '能源股票应声下跌 10%，抄底还是逃命全凭直觉！',
     effect: (gameState) => gameState.stockMarket.forceStockSurge('ENERGY', false)
   },
   {
+    requiresOpenExchange: true,
     title: '黑科技发布会刷屏，科技股一飞冲天！',
     desc: '新款折叠火箭手机卖断货，科技股票劲涨 10%！',
     effect: (gameState) => gameState.stockMarket.forceStockSurge('TECH', true)
   },
   {
+    requiresOpenExchange: true,
     title: '老街爆改网红打卡点，地产股暴走！',
     desc: '游客挤爆整条商业街，地产股票应声上涨 10%！',
     effect: (gameState) => gameState.stockMarket.forceStockSurge('REALTY', true)
@@ -109,6 +114,7 @@ const RAW_NEWS_EVENTS = [
     effect: gameState => gameState.researchTasks.forEach(task => { task.roundsRemaining--; })
   },
   {
+    requiresOpenExchange: true,
     title: '全民抢购敞篷跑车，交通能源齐飞！',
     desc: '马路上豪车堵成停车场，能源与港口股双双暴涨！',
     effect: gameState => {
@@ -117,6 +123,7 @@ const RAW_NEWS_EVENTS = [
     }
   },
   {
+    requiresOpenExchange: true,
     title: '水泥砖头一夜断货，房租跟着翻倍涨！',
     desc: '材料股猛涨，全城地产过路费本轮临时翻倍，地主乐开花！',
     effect: gameState => {
@@ -202,8 +209,8 @@ export const CHANCE_CARDS = [
   ,{ title: '策略公会委托', desc: '卡片公会邀请你参加实战策略演习', kind: 'QUEST', questId: 'CARD_TACTIC', isGain: true }
   ,{ title: '点券大奖', desc: '获得卡片与道具消费点券', kind: 'CARD_POINTS', amount: 120, isGain: true }
   ,{ title: '公益积分', desc: '社区服务获得点券', kind: 'CARD_POINTS', amount: 80, isGain: true }
-  ,{ title: '积分遗失', desc: '电子钱包故障丢失点券', kind: 'CARD_POINTS', amount: 60, isGain: false }
-  ,{ title: '竞赛入场费', desc: '支付活动点券', kind: 'CARD_POINTS', amount: 40, isGain: false }
+  ,{ title: '钱包寻回', desc: '电子钱包补发遗失的购物点券', kind: 'CARD_POINTS', amount: 60, isGain: true }
+  ,{ title: '竞赛纪念券', desc: '参赛纪念礼附赠购物点券', kind: 'CARD_POINTS', amount: 40, isGain: true }
   ,{ title: '神秘工具箱', desc: '获得一件可购买道具', kind: 'ITEM', amount: 1, isGain: true }
   ,{ title: '研发样机赠送', desc: '获得一件研究道具', kind: 'RESEARCH_ITEM', amount: 1, isGain: true }
   ,{ title: '背包破损', desc: '随机遗失一件道具', kind: 'ITEM_LOSS', amount: 1, isGain: false }
@@ -238,6 +245,7 @@ export class EventManager {
   triggerRandomNews(gameState) {
     if (this.random() < 0.35) {
       const news = NEWS_EVENTS[Math.floor(this.random() * NEWS_EVENTS.length)];
+      if (news.requiresOpenExchange && isRestDay(gameState)) return null;
       const before = captureNewsMetrics(gameState);
       news.effect(gameState);
       const after = captureNewsMetrics(gameState);

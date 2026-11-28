@@ -26,27 +26,38 @@ describe('player asset market', () => {
     expect(engine.createMarketOffer(seller, { kind: 'PROPERTY', contentId: 1, price: asset.referenceValue }).reason).toBe('抵押中的地产不能挂牌');
   });
 
-  it('transfers one card, records the transaction, and supports cancellation', () => {
+  it('keeps cards and tools out of the cash market, including stale offers', () => {
     const { state, engine, seller, buyer } = setup();
-    seller.cards = ['REMOTE_DICE', 'REMOTE_DICE'];
-    buyer.cards = [];
-    const reference = getMarketAsset(state, 'CARD', 'REMOTE_DICE').referenceValue;
-    const offer = engine.createMarketOffer(seller, { kind: 'CARD', contentId: 'REMOTE_DICE', price: reference });
-    expect(engine.acceptMarketOffer(buyer, offer.offer.id)).toMatchObject({ success: true, price: reference });
-    expect(seller.cards).toEqual(['REMOTE_DICE']);
-    expect(buyer.cards).toEqual(['REMOTE_DICE']);
+    seller.cards = ['REMOTE_DICE'];
+    seller.items = ['MOTOR'];
+    const balances = [buyer.cash, seller.cash];
+    for (const [kind, contentId] of [['CARD', 'REMOTE_DICE'], ['ITEM', 'MOTOR']]) {
+      const payload = { kind, contentId, price: 400 };
+      expect(engine.execute({ type: 'CREATE_MARKET_OFFER', playerId: seller.id, payload }).success).toBe(false);
+      state.marketOffers.push({ id: 'stale', sellerId: seller.id, ...payload });
+      expect(engine.acceptMarketOffer(buyer, 'stale').success).toBe(false);
+    }
+    expect([buyer.cash, seller.cash]).toEqual(balances);
+    expect(seller).toMatchObject({ cards: ['REMOTE_DICE'], items: ['MOTOR'] });
+  });
+
+  it('settles land ownership and cash together and records the sale', () => {
+    const { state, engine, seller, buyer } = setup();
+    state.propertyManager.buyProperty(1, seller.id);
+    const price = getMarketAsset(state, 'PROPERTY', 1).referenceValue;
+    const { offer } = engine.createMarketOffer(seller, { kind: 'PROPERTY', contentId: 1, price });
+    const balances = [buyer.cash, seller.cash];
+    expect(engine.acceptMarketOffer(buyer, offer.id)).toMatchObject({ success: true, price });
+    expect(state.propertyManager.getProperty(1).owner).toBe(buyer.id);
+    expect([buyer.cash, seller.cash]).toEqual([balances[0] - price, balances[1] + price]);
     expect(state.marketHistory.at(-1)).toMatchObject({ type: 'SOLD', buyerId: buyer.id });
-    const next = engine.createMarketOffer(seller, { kind: 'CARD', contentId: 'REMOTE_DICE', price: reference });
-    expect(engine.cancelMarketOffer(seller, next.offer.id)).toMatchObject({ success: true, type: 'MARKET_OFFER_CANCELLED' });
-    expect(state.marketHistory.at(-1)).toMatchObject({ type: 'CANCELLED' });
   });
 
   it('expires stale offers and lets AI buy a discounted relevant asset while preserving reserve', () => {
     const { state, engine, seller, buyer } = setup();
-    seller.cards = ['REMOTE_DICE'];
-    buyer.cards = [];
-    const reference = getMarketAsset(state, 'CARD', 'REMOTE_DICE').referenceValue;
-    const offer = engine.createMarketOffer(seller, { kind: 'CARD', contentId: 'REMOTE_DICE', price: Math.round(reference * 0.75) });
+    state.propertyManager.buyProperty(1, seller.id);
+    const reference = getMarketAsset(state, 'PROPERTY', 1).referenceValue;
+    const offer = engine.createMarketOffer(seller, { kind: 'PROPERTY', contentId: 1, price: Math.round(reference * 0.75) });
     expect(chooseAIMarketAction(buyer, state)).toEqual({ type: 'BUY', offerId: offer.offer.id });
     buyer.cash = 1900;
     expect(chooseAIMarketAction(buyer, state)).toBeNull();
@@ -56,15 +67,18 @@ describe('player asset market', () => {
     expect(state.marketHistory.at(-1)).toMatchObject({ type: 'EXPIRED' });
   });
 
-  it('migrates basic V7 offers into V8 market records', () => {
+  it.each([7, 11])('retires old inventory listings and retains land in V%s saves', version => {
     const { state, seller } = setup();
     seller.cards = ['REMOTE_DICE'];
+    state.propertyManager.buyProperty(1, seller.id);
     const legacy = state.createSnapshot();
-    legacy.version = 7;
+    legacy.version = version;
     delete legacy.marketHistory;
-    legacy.marketOffers = [{ id: 'OLD', sellerId: seller.id, kind: 'CARD', contentId: 'REMOTE_DICE', price: 500 }];
+    legacy.marketOffers = [{ id: 'OLD', sellerId: seller.id, kind: 'CARD', contentId: 'REMOTE_DICE', price: 500 },
+      { id: 'LOT', sellerId: seller.id, kind: 'PROPERTY', contentId: 1, price: 700 }];
     const restored = new GameState({ seed: 1 });
     restored.restoreSnapshot(legacy);
-    expect(restored.createSnapshot()).toMatchObject({ version: 11, marketOffers: [{ id: 'OLD', createdRound: 1, expiresRound: 6 }], marketHistory: [] });
+    expect(restored.players[seller.id].cards).toEqual(['REMOTE_DICE']);
+    expect(restored.createSnapshot()).toMatchObject({ version: 11, marketOffers: [{ id: 'LOT', createdRound: 1, expiresRound: 6 }], marketHistory: [] });
   });
 });

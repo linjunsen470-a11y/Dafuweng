@@ -1,3 +1,4 @@
+import { isRestDay } from './CalendarRules.js';
 import { AIPlayer } from './AIPlayer.js';
 import { getAIMinigameScore } from './MinigameRules.js';
 import { chooseAIShopPurchase } from './ShopRules.js';
@@ -7,6 +8,7 @@ import { GameEngine } from './GameEngine.js';
 import { chooseAIMarketAction } from './MarketRules.js';
 import { chooseAIPropertyManagement } from './PropertyRules.js';
 import { chooseAICompanyPolicy } from './CompanyRules.js';
+import { chooseAILabAction } from './ResearchRules.js';
 
 export class GameSimulator {
   constructor({
@@ -87,7 +89,7 @@ export class GameSimulator {
       teleportTile = used.followUp?.mode === 'TELEPORT' ? used.followUp.tileId : null;
     }
 
-    const stockDecision = player.isSleepwalkingThisTurn ? null : AIPlayer.decideStockAction(player, this.state.stockMarket);
+    const stockDecision = player.isSleepwalkingThisTurn || isRestDay(this.state) ? null : AIPlayer.decideStockAction(player, this.state.stockMarket);
     if (stockDecision?.action === 'BUY') {
       this.engine.execute({ type: 'BUY_STOCK', playerId: player.id, payload: stockDecision });
     } else if (stockDecision?.action === 'SELL') {
@@ -110,10 +112,6 @@ export class GameSimulator {
     if (teleportTile !== null) {
       this.engine.execute({ type: 'TELEPORT_PLAYER', playerId: player.id, payload: { tileId: teleportTile } });
     } else {
-      if (!forcedSteps) {
-        const maxDice = player.vehicle === 'CAR' || player.vehicle === 'ENGINEER' ? 3 : player.vehicle === 'MOTOR' ? 2 : 1;
-        this.engine.execute({ type: 'SELECT_DICE_COUNT', playerId: player.id, payload: { count: maxDice } });
-      }
       const roll = forcedSteps ? null : this.engine.execute({ type: 'ROLL_DICE', playerId: player.id });
       const steps = forcedSteps || roll.steps;
       this.engine.execute({ type: 'BEGIN_MOVE', playerId: player.id, payload: { steps, source: forcedSteps ? 'CARD' : 'DICE' } });
@@ -148,8 +146,8 @@ export class GameSimulator {
     } else if (landing.kind === 'UPGRADE' && AIPlayer.evaluateLandUpgrade(player, tile, landing.property.level, this.state)) {
       this.engine.execute({ type: 'UPGRADE_PROPERTY', playerId: player.id, payload: { tileId: tile.id } });
     } else if (landing.kind === 'LAB') {
-      const option = landing.researchOptions.find(item => !player.items.includes(item.id));
-      if (option) this.engine.execute({ type: 'START_RESEARCH', playerId: player.id, payload: { tileId: tile.id, itemId: option.id } });
+      const action = chooseAILabAction(this.engine, player, tile.id);
+      if (action) this.engine.execute(action);
     } else if (landing.kind === 'RENT') {
       const rent = this.engine.execute({ type: 'SETTLE_RENT', playerId: player.id, payload: { tileId: tile.id } });
       if (rent.type === 'DEBT_REQUIRED') {

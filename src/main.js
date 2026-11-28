@@ -1,3 +1,5 @@
+import { getGodRule } from './game/GodRules.js';
+import { isRestDay } from './game/CalendarRules.js';
 import { bindModelLoading } from './ui/ModelLoadingUI.js';
 import { BoardEffects } from './engine/BoardEffects.js';
 import { createItemPresentation } from './game/CardPresentation.js';
@@ -47,7 +49,7 @@ import { chooseAILotteryNumbers } from './game/LotteryRules.js';
 import { BankUI } from './ui/BankUI.js';
 import { chooseAIBankTransfer } from './game/BankRules.js';
 import { ResearchLabUI } from './ui/ResearchLabUI.js';
-import { chooseAIResearchProject } from './game/ResearchRules.js';
+import { chooseAILabAction } from './game/ResearchRules.js';
 import { MechanismUI } from './ui/MechanismUI.js';
 import { chooseAIMechanismRoute } from './game/MechanismRules.js';
 import { getRouteChoicePlans } from './game/RouteDecisionRules.js';
@@ -193,7 +195,7 @@ class GameController {
         pickup.finally(()=>{ if (this.pendingPickup===pickup) this.pendingPickup=null; });
       }
     }
-    if (event.type === 'POSITIONS_SWAPPED') {
+    if (event.type === 'POSITIONS_SWAPPED' || (event.type === 'INVENTORY_CHANGED' && event.itemId === 'TIME_MACHINE')) {
       this.pawnManager.syncFromGameState(this.gameState);
     } else if (event.type === 'OBSTACLE_CHANGED') {
       this.boardBuilder.setObstacleMesh(event.tileId, event.active);
@@ -212,16 +214,13 @@ class GameController {
       const property = this.gameState.propertyManager.getProperty(event.tileId);
       const owner = property?.owner === null ? null : this.gameState.players[property?.owner];
       this.boardBuilder.updateBuildingMesh(event.tileId, property?.level || 0, owner?.colorHex, property?.buildingType);
-    } else if (event.type === 'GOD_TRANSFERRED') {
-      for (const id of [event.fromPlayerId,event.toPlayerId]) this.pawnManager.updateGodAura(id,this.gameState.players[id]?.godType);
+    } else if (event.type === 'MAGIC_CAST' && (event.magicId || event.effectId) === 'GOD_SHUFFLE') {
+      for (const player of this.gameState.players) this.pawnManager.updateGodAura(player.id, player.godType);
     } else if (event.type === 'GOD_DEPARTED') {
       this.pawnManager.updateGodAura(event.playerId,null);
-    } else if (event.type === 'STATUS_CHANGED' || event.type === 'STATUS_APPLIED') {
+    } else if (event.type === 'STATUS_CHANGED' || event.type === 'STATUS_APPLIED' || event.type === 'GOD_TRANSFORMED') {
       const id = event.playerId ?? this.gameState.currentPlayerIndex;
       this.pawnManager.updateGodAura(id, this.gameState.players[id]?.godType);
-    } else if (event.type === 'BOARD_GOD_COLLECTED') {
-      this.pawnManager.updateGodAura(event.playerId, event.godType);
-      this.pawnManager.syncBoardGods(this.gameState.boardGods);
     } else if (event.type === 'PLAYER_BANKRUPT') {
       this.pawnManager.setBankrupt(event.playerId);
     } else if (event.type === 'ECONOMIC_CYCLE_ENDED') {
@@ -232,9 +231,8 @@ class GameController {
       QUEST_COMPLETED: 'confirm', MINIGAME_COMPLETED: 'victory'
     };
     if (event.type === 'NEWS_FLASH') this.audioManager.playSceneSound('news');
-    else if (['BOARD_GOD_COLLECTED', 'STATUS_APPLIED', 'STATUS_CHANGED'].includes(event.type)) {
-      const g = event.godType || event.status;
-      const bad = ['MISFORTUNE', 'BAD', 'DEMON', 'GREAT_POOR', 'SMALL_POOR'].includes(g);
+    else if (['GOD_TRANSFORMED', 'STATUS_APPLIED', 'STATUS_CHANGED'].includes(event.type) && getGodRule(event.status)) {
+      const bad = getGodRule(event.status).tone === 'danger';
       this.audioManager.playSceneSound(bad ? 'bad_god' : 'good_god');
     } else if (event.type === 'OBSTACLE_CONSUMED' || event.hitEntityType === 'BARRIER') {
       this.audioManager.playSceneSound('brake');
@@ -337,7 +335,6 @@ class GameController {
     this.boardBuilder.applyMapDefinition(this.gameState.mapDefinition);
     this.minimapUI.setMap(this.gameState.mapDefinition);
     this.pawnManager.createPlayerPawns(playerConfigs);
-    this.pawnManager.syncBoardGods(this.gameState.boardGods);
     this.audioManager.playMapTheme(this.gameState.mapDefinition.musicId);
     this.syncAdaptiveMusic();
     this.uiRenderer.renderHUD();
@@ -365,7 +362,6 @@ class GameController {
     this.boardBuilder.applyMapDefinition(this.gameState.mapDefinition);
     this.minimapUI.setMap(this.gameState.mapDefinition);
     this.pawnManager.createPlayerPawns(config.playerConfigs);
-    this.pawnManager.syncBoardGods(this.gameState.boardGods);
     this.audioManager.playMapTheme(this.gameState.mapDefinition.musicId);
     this.syncAdaptiveMusic();
     document.getElementById('setup-screen').style.display = 'none';
@@ -382,14 +378,6 @@ class GameController {
     btnRoll.onclick = () => {
       this.triggerHumanRoll();
     };
-    const diceCount = document.getElementById('dice-count-select');
-    diceCount.onchange = () => {
-      const player = this.gameState.getCurrentPlayer();
-      const result = this.gameEngine.execute({ type: 'SELECT_DICE_COUNT', playerId: player.id, payload: { count: Number(diceCount.value) } });
-      if (!result.success) this.gameState.addLog(`⚠️ ${result.reason}`, 'danger');
-      this.uiRenderer.renderHUD();
-    };
-
     const audioButton = document.getElementById('btn-toggle-audio');
     const renderAudioToggle = () => {
       const muted = this.audioManager.muted;
@@ -777,9 +765,6 @@ class GameController {
       return;
     }
 
-    const vehicleLimit = aiPlayer.vehicle === 'MOTOR' ? 2 : ['CAR', 'ENGINEER'].includes(aiPlayer.vehicle) ? 3 : 1;
-    this.gameEngine.execute({ type: 'SELECT_DICE_COUNT', playerId: aiPlayer.id, payload: { count: vehicleLimit } });
-
     const itemPurchase = AIPlayer.decideItemPurchase(aiPlayer, this.gameEngine);
     if (itemPurchase) this.gameEngine.execute({ type: 'BUY_ITEM', playerId: aiPlayer.id, payload: { itemId: itemPurchase } });
 
@@ -818,7 +803,7 @@ class GameController {
       }
     }
 
-    const stockDecision = AIPlayer.decideStockAction(aiPlayer, this.gameState.stockMarket);
+    const stockDecision = !isRestDay(this.gameState) && AIPlayer.decideStockAction(aiPlayer, this.gameState.stockMarket);
     if (stockDecision) {
       this.gameEngine.execute({
         type: `${stockDecision.action}_STOCK`,
@@ -859,11 +844,6 @@ class GameController {
     let diceVal = specifiedDiceVal;
     let dice = specifiedDiceVal ? [specifiedDiceVal] : null;
     let bonusSteps = 0;
-    if (specifiedDiceVal && curPlayer.godType === 'BAD') {
-      diceVal = Math.max(1, Math.ceil(diceVal / 2));
-      dice = [diceVal];
-    }
-
     if (!diceVal) {
       const roll = this.gameEngine.execute({ type: 'ROLL_DICE', playerId: curPlayer.id });
       if (!roll.success) {
@@ -942,7 +922,7 @@ class GameController {
         this.minimapUI.setRouteChoices();
       }
       if (!result.success) break;
-      if (!curPlayer.isAI && result.remainingSteps > 0 && this.gameState.getTile(result.tileId)?.type === TileType.BANK) {
+      if (!curPlayer.isAI && !isRestDay(this.gameState) && result.remainingSteps > 0 && this.gameState.getTile(result.tileId)?.type === TileType.BANK) {
         this.passingBankPill.show(curPlayer.name, () => this.handleBankVisit(curPlayer, result.tileId, true));
       }
       await this.pawnManager.animatePlayerStep(curPlayer.id, result.tileId, this.skipAIAnimations ? 0 : Math.round(220 / this.actionSpeed));
@@ -1037,13 +1017,9 @@ class GameController {
       });
     }
     if (landing.kind === 'LAB') {
-      if (curPlayer.isAI) {
-        const item = chooseAIResearchProject(this.gameState, curPlayer, tileIndex);
-        if (item) this.gameEngine.execute({ type: 'START_RESEARCH', playerId: curPlayer.id, payload: { tileId: tileIndex, itemId: item.id } });
-      } else {
-        const itemId = await this.researchLabUI.choose({ player: curPlayer, state: this.gameState, tileId: tileIndex });
-        if (itemId !== null) this.gameEngine.execute({ type: 'START_RESEARCH', playerId: curPlayer.id, payload: { tileId: tileIndex, itemId } });
-      }
+      const command = curPlayer.isAI ? chooseAILabAction(this.gameEngine, curPlayer, tileIndex)
+        : await this.researchLabUI.choose({ player: curPlayer, engine: this.gameEngine, tileId: tileIndex });
+      if (command) this.gameEngine.execute(command);
       return this.finishTurn();
     }
     if (landing.kind === 'OWN_MAX') {
@@ -1125,7 +1101,7 @@ class GameController {
       const decision = chooseAIBankTransfer(this.gameState, player);
       if (decision) this.gameEngine.execute({
         type: 'BANK_TRANSFER', playerId: player.id,
-        payload: { tileId, ...decision }
+        payload: { tileId, passing, ...decision }
       });
       return;
     }
@@ -1407,7 +1383,6 @@ class GameController {
         this.pawnManager.updateGodAura(player.id, player.godType);
         if (player.isBankrupt) this.pawnManager.setBankrupt(player.id);
       });
-      this.pawnManager.syncBoardGods(this.gameState.boardGods);
       this.gameEngine.autoSave();
       this.uiRenderer.renderHUD();
       if (transition?.skipped?.length) {

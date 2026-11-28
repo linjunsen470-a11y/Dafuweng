@@ -69,7 +69,7 @@ describe('card effect registry contract', () => {
       case 'EQUAL_WEALTH': expect(player.cash).toBe(opponent.cash); break;
       case 'STEAL_LAND': expect(engine.state.propertyManager.getProperty(target).owner).toBe(player.id); break;
       case 'RED_BULL': expect(engine.state.stockMarket.stocks.find(stock => stock.id === targetId).change).toBe(10); break;
-      case 'FORTUNE_GOD': expect(player).toMatchObject({ godType: 'LUCK', godTurns: 3 }); break;
+      case 'FORTUNE_GOD': expect(player).toMatchObject({ godType: 'LUCK', godTurns: 6 }); break;
       case 'TURTLE': expect(engine.state.players[target].turtleTurns).toBe(3); break;
       case 'CAR_CARD': expect(player.vehicle).toBe('CAR'); break;
       case 'CLEANSE': expect(player).toMatchObject({ turtleTurns: 0, godType: null }); break;

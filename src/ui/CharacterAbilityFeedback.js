@@ -5,6 +5,6 @@ export function rentAbility(player) {
   return { multiplier: 1, label: '' };
 }
 export function costAbilityNote(player, action, quote) {
-  if (!(quote > 0) || player?.godType === 'LUCK' || player?.skillName !== '商业奇才') return '';
+  if (!(quote > 0) || player?.skillName !== '商业奇才') return '';
   return `商业奇才 · ${action === 'UPGRADE' ? '升级' : '购地'}85折，已计入报价`;
 }

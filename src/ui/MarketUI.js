@@ -1,6 +1,7 @@
+import { cardManager } from '../game/CardManager.js';
+import { ITEMS } from '../game/ContentRegistry.js';
 import { getMarketAsset, getMarketOfferView } from '../game/MarketRules.js';
 
-const kindLabel = { PROPERTY: '地产', ITEM: '道具', CARD: '卡片' };
 const historyLabel = { LISTED: '挂牌', SOLD: '成交', CANCELLED: '撤单', EXPIRED: '到期' };
 const escapeHTML = value => String(value ?? '').replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[char]);
 
@@ -54,7 +55,7 @@ export class MarketUI {
       const rateClass = discount <= -10 ? 'deal' : discount >= 15 ? 'premium' : '';
       return `<article class="market-offer-card" data-offer-id="${escapeHTML(view.id)}">
         <div class="market-asset-icon">${escapeHTML(view.asset?.icon || '📦')}</div>
-        <div class="market-offer-main"><div class="market-card-kicker">${kindLabel[view.kind]} · ${escapeHTML(view.seller?.name || '未知卖家')}</div>
+        <div class="market-offer-main"><div class="market-card-kicker">地产 · ${escapeHTML(view.seller?.name || '未知卖家')}</div>
           <h3>${escapeHTML(view.asset?.name || view.contentId)}</h3>
           <p>${escapeHTML(view.asset?.description || '')}</p>
           <div class="market-price-row"><strong>$${view.price.toLocaleString()}</strong><span>参考 $${view.referenceValue.toLocaleString()}</span>
@@ -66,26 +67,23 @@ export class MarketUI {
   }
 
   getAssets(player) {
-    const properties = [...this.state.propertyManager.properties.entries()]
+    return [...this.state.propertyManager.properties.entries()]
       .filter(([, property]) => property.owner === player.id)
-      .map(([id]) => getMarketAsset(this.state, 'PROPERTY', id));
-    const cards = [...new Set(player.cards || [])].map(id => getMarketAsset(this.state, 'CARD', id));
-    const items = [...new Set(player.items || [])].map(id => getMarketAsset(this.state, 'ITEM', id));
-    return [...properties, ...cards, ...items].filter(Boolean);
+      .map(([id]) => getMarketAsset(this.state, 'PROPERTY', id)).filter(Boolean);
   }
 
   renderAssets(player) {
     const listed = new Set(this.state.marketOffers.filter(offer => offer.sellerId === player.id).map(offer => `${offer.kind}:${offer.contentId}`));
     const assets = this.getAssets(player);
     if (!assets.length) {
-      this.content.innerHTML = '<div class="market-empty"><span>🧳</span><strong>没有可挂牌资产</strong><p>购买地产、卡片或道具后再来看看。</p></div>';
+      this.content.innerHTML = '<div class="market-empty"><span>🧳</span><strong>没有可挂牌资产</strong><p>买下地产后，可在这里用现金挂牌。</p></div>';
       return;
     }
     this.content.innerHTML = `<div class="market-assets-list">${assets.map(asset => {
       const isListed = listed.has(`${asset.kind}:${asset.contentId}`);
       const disabled = isListed || !asset.transferable;
       return `<article class="market-asset-row"><div class="market-asset-icon">${escapeHTML(asset.icon)}</div>
-        <div><div class="market-card-kicker">${kindLabel[asset.kind]}</div><h3>${escapeHTML(asset.name)}</h3><p>${escapeHTML(asset.description || '')}</p></div>
+        <div><div class="market-card-kicker">地产</div><h3>${escapeHTML(asset.name)}</h3><p>${escapeHTML(asset.description || '')}</p></div>
         <div class="market-listing-controls"><span>参考价 <strong>$${asset.referenceValue.toLocaleString()}</strong></span>
           ${disabled ? `<button class="btn-secondary btn-sm" disabled>${isListed ? '已挂牌' : '不可交易'}</button>`
             : [0.75, 1, 1.25].map(rate => `<button class="btn-secondary btn-sm" data-market-action="LIST" data-kind="${asset.kind}" data-content-id="${escapeHTML(asset.contentId)}" data-price="${Math.round(asset.referenceValue * rate)}">${Math.round(rate * 100)}% · $${Math.round(asset.referenceValue * rate).toLocaleString()}</button>`).join('')}</div>
@@ -100,7 +98,9 @@ export class MarketUI {
       return;
     }
     this.content.innerHTML = `<div class="market-history-list">${history.map(entry => {
-      const asset = getMarketAsset(this.state, entry.kind, entry.contentId);
+      const asset = entry.kind === 'CARD' ? cardManager.getCardById(entry.contentId)
+        : entry.kind === 'ITEM' ? ITEMS.find(item => item.id === entry.contentId)
+          : getMarketAsset(this.state, entry.kind, entry.contentId);
       const seller = this.state.players[entry.sellerId];
       const buyer = this.state.players[entry.buyerId];
       return `<div class="market-history-row"><span>${escapeHTML(asset?.icon || '📦')}</span><div><strong>${historyLabel[entry.type] || entry.type} · ${escapeHTML(asset?.name || entry.contentId)}</strong>

@@ -62,7 +62,13 @@ try {
       ['assets', '#btn-assets', '#asset-modal-close'],
       ['pause', '#btn-pause-game', '#btn-resume-game']
     ]) {
-      if (['assets', 'pause'].includes(name)) await press('#btn-mobile-tools');
+      if (['assets', 'pause'].includes(name)) {
+        await page.waitForSelector('#hud-layer:not([inert])');
+        if (await page.$eval('#btn-mobile-tools', button => button.getAttribute('aria-expanded') === 'false')) {
+          await press('#btn-mobile-tools');
+        }
+        await page.waitForSelector('#btn-mobile-tools[aria-expanded="true"]');
+      }
       await press(open);
       const modal = '#modal-' + name;
       await page.waitForSelector(modal + ':not(.hidden)');
@@ -115,12 +121,11 @@ try {
     assert.ok(reducedDuration < .001, 'Reduced motion must suppress the spring');
     await press(entry + ' .strategy-primary', '.presentation-impact-card');
     await page.waitForSelector('.presentation-impact-card', { hidden: true });
-    assert.equal(await page.$eval('#dice-count-select', select => select.value), '2');
-    await press('[data-dice="1"]');
-    assert.equal(await page.$eval('#dice-count-select', select => select.value), '1');
-    await press('[data-dice="2"]');
-    assert.equal(await page.$eval('[data-dice="2"]', button => button.getAttribute('aria-pressed')), 'true');
-    assert.equal(await page.$eval('[data-dice="3"]', button => button.disabled), true);
+    assert.equal(await page.$eval('output#dice-count-select', output => output.value), '2');
+    await Promise.all([
+      page.waitForFunction(() => document.querySelectorAll('.presentation-dice-row .presentation-die').length === 2, { polling: 'mutation' }),
+      press('#btn-roll')
+    ]);
     assert.deepEqual(errors, []);
     await context.close();
   }

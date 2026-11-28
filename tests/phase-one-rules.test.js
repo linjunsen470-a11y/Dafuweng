@@ -46,9 +46,10 @@ describe('phase one character talents', () => {
     expect(player).toMatchObject({ cash: 23000, cardPoints: 200 });
     expect(player.cards).toContain('LAND_BUY');
     expect(engine.getCardCost(player, { id: 'NUKES', cost: 120 })).toBe(60);
+    state.rng.pick = choices => choices.find(choice => choice === 'GREAT_FORTUNE');
     player.cards = ['SUMMON_GOD'];
     expect(engine.useCard(player, 'SUMMON_GOD').success).toBe(true);
-    expect(player.godTurns).toBe(5);
+    expect(player).toMatchObject({ godType: 'GREAT_FORTUNE', godTurns: 6 });
   });
 
   it('applies wind ninja doubled shop points and obstacle dodge', () => {

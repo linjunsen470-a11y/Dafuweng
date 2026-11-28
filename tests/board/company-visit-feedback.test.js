@@ -15,7 +15,7 @@ function visit({cash=20000,chairman=false,ai=false}={}){
  return {event,cues,arrival,player};
 }
 it('names the actual company fee and explains that dividends happen at the cycle, not on arrival',()=>{
- const {event,cues,arrival}=visit();expect(event.fee).toBe(390);expect(cues.find(c=>c.kind==='toast').fullDetail).toBe(true);expect(cues.find(c=>c.kind==='cash').amount).toBe(-390);expect(cues.find(c=>c.kind==='toast').detail).toContain('云端计算');expect(cues.find(c=>c.kind==='toast').detail).toContain('$390');expect(arrival.detail).toContain('分红在周期结算');
+ const {event,cues,arrival}=visit();expect(event.fee).toBe(390);expect(cues.find(c=>c.kind==='toast').fullDetail).toBe(true);expect(cues.find(c=>c.kind==='cash').amount).toBe(-390);expect(cues.find(c=>c.kind==='toast').detail).toContain('云端计算');expect(cues.find(c=>c.kind==='toast').detail).toContain('$390');expect(arrival.detail).toContain('每月 6 日分红');
 });
 it('reports cash-limited payment rather than the nominal service fee',()=>{
  const {event,cues}=visit({cash:50});expect(event.fee).toBe(50);expect(cues.find(c=>c.kind==='toast').detail).toContain('$50');expect(cues.find(c=>c.kind==='cash').amount).toBe(-50);

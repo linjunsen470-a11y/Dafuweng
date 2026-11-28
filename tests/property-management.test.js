@@ -104,8 +104,8 @@ describe('property management center', () => {
 
   it('cancels a debtor market listing before financial settlement begins', () => {
     const { state, engine, player, ai } = setup();
-    player.cards = ['REMOTE_DICE'];
-    expect(engine.createMarketOffer(player, { kind: 'CARD', contentId: 'REMOTE_DICE', price: 900 }).success).toBe(true);
+    state.propertyManager.buyProperty(1, player.id);
+    expect(engine.createMarketOffer(player, { kind: 'PROPERTY', contentId: 1, price: state.getTile(1).price }).success).toBe(true);
     state.propertyManager.buyProperty(19, ai.id);
     state.propertyManager.getProperty(19).level = 4;
     player.cash = 0;

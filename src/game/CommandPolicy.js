@@ -1,3 +1,5 @@
+import { isRestDay } from './CalendarRules.js';
+
 const PRE_ROLL_COMMANDS = new Set([
   'BUY_STOCK', 'USE_CARD', 'ROLL_DICE', 'SELECT_DICE_COUNT',
   'SELL_INVENTORY', 'USE_ITEM', 'PLACE_ROAD_ENTITY',
@@ -59,10 +61,12 @@ export function validateCommand(state, player, command) {
   }
 
   if (type === 'BANK_TRANSFER') {
-    const isPassingCounter = Boolean(command.payload?.passing)
-      && ['MOVING', 'LANDING_ACTION', 'PRE_ROLL_ACTION'].includes(state.phase);
-    const isLandingBank = state.phase === 'LANDING_ACTION'
-      && Number(command.payload?.tileId) === player.currentTile;
+    if (isRestDay(state)) return { success: false, reason: '休息日银行停业' };
+    const tileId = Number(command.payload?.tileId);
+    const atCounter = tileId === player.currentTile && state.getTile(tileId)?.type === 'BANK';
+    const isLandingBank = state.phase === 'LANDING_ACTION' && atCounter;
+    const isPassingCounter = command.payload?.passing && ['MOVING', 'ROUTE_CHOICE', 'LANDING_ACTION'].includes(state.phase)
+      && ((state.phase === 'MOVING' && atCounter) || (player.passedBank?.day === state.calendar.day && player.passedBank.tileId === tileId));
     if (!isPassingCounter && !isLandingBank) {
       return { success: false, reason: '只能在到访或路过银行时办理业务' };
     }

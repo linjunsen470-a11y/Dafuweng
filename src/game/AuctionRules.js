@@ -1,3 +1,5 @@
+import { buildingValue } from './GameRules.js';
+
 export const AUCTION_BID_STEP = 100;
 
 export function getMinimumAuctionBid(auction) {
@@ -37,7 +39,7 @@ export function normalizeAuctionState(auction) {
 export function getAuctionValuation(player, tile, property, state) {
   if (!player || !tile) return 0;
   const level = Number(property?.level || 0);
-  const baseValue = Number(tile.price || 1000) + Number(tile.buildCost || 0) * level * 0.78;
+  const baseValue = Number(tile.price || 1000) + buildingValue(tile, property?.buildingType, level) * 0.78;
   const groupTiles = tile.group
     ? state.mapDefinition.tiles.filter(candidate => candidate.group === tile.group)
     : [];

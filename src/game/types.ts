@@ -136,7 +136,6 @@ export interface BuildingDefinition {
   name: string;
   icon: string;
   maxLevel: number;
-  rentMultiplier: number;
   buildMultiplier: number;
   description: string;
 }
@@ -282,6 +281,7 @@ export interface GameSnapshotV10 extends Omit<GameSnapshotV9, 'version'> {
 
 export interface GameSnapshotV11 extends Omit<GameSnapshotV10, 'version'> {
   version: 11;
+  calendar?: { day: number; openingWealth: number; priceIndex: number };
   matchStatistics: Record<string, unknown>;
   matchConfig: Record<string, unknown> | null;
 }

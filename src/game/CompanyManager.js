@@ -3,7 +3,7 @@
 import { COMPANIES } from './ContentRegistry.js';
 import { COMPANY_POLICIES } from './CompanyRules.js';
 
-/** @typedef {import('./types.js').CompanyState & { icon: string, baseFee: number, perk: string }} RuntimeCompany */
+/** @typedef {import('./types.js').CompanyState & { icon: string, baseFee: number, perk: string, kind: string }} RuntimeCompany */
 /** @typedef {{ id: number, isBankrupt: boolean, cash: number, cardPoints?: number, stocks?: Record<string, { shares: number }> }} CompanyPlayer */
 /** @typedef {{ int(min: number, max: number): number }} RandomSource */
 /** @typedef {{ companyId: string, previousId: number | null, chairmanId: number | null }} ChairmanChange */

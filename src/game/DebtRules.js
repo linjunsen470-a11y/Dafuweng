@@ -1,3 +1,7 @@
+import { isRestDay } from './CalendarRules.js';
+import { buildingValue as totalBuildingValue, constructionCost } from './GameRules.js';
+import { hasChairmanPerk } from './CompanyRules.js';
+
 export function getStockSaleMultiplier(player) {
   if (player?.skillName === '股市高手') return 1.15;
   if (player?.skillName === '剑道大师') return 1.10;
@@ -29,10 +33,19 @@ export function getDebtSourceInfo(state, debt) {
   return { icon: '🧾', label: debt?.source || '待结算债务', creditorName: creditor?.name || '城市财政中心' };
 }
 
+export function getLiquidatableLots(state, playerId) {
+  const locked = new Set(state.researchTasks.map(task => Number(task.tileId)));
+  for (const offer of state.marketOffers) {
+    if (offer.kind === 'PROPERTY') locked.add(Number(offer.contentId));
+  }
+  return [...state.propertyManager.properties.entries()]
+    .filter(([tileId, property]) => property.owner === playerId && !locked.has(tileId));
+}
+
 export function getDebtPortfolio(state, player, debt = state.pendingDebt) {
   const amountDue = Math.max(0, Number(debt?.amountDue || 0));
   const gap = Math.max(0, amountDue - Number(player.cash || 0));
-  const stocks = Object.entries(player.stocks || {}).map(([stockId, holding]) => {
+  const stocks = (isRestDay(state) ? [] : Object.entries(player.stocks || {})).map(([stockId, holding]) => {
     const stock = state.stockMarket.stocks.find(item => item.id === stockId);
     const shares = Number(holding?.shares || 0);
     return {
@@ -45,11 +58,12 @@ export function getDebtPortfolio(state, player, debt = state.pendingDebt) {
     };
   }).filter(item => item.shares > 0);
 
-  const properties = [...state.propertyManager.properties.entries()]
-    .filter(([, property]) => property.owner === player.id)
+  const recoveryRate = hasChairmanPerk(state, player.id, 'MATERIAL') ? 0.65 : 0.5;
+  const properties = getLiquidatableLots(state, player.id)
     .map(([tileId, property]) => {
       const tile = state.getTile(tileId);
-      const buildingValue = Number(property.level || 0) * Math.round(Number(tile?.buildCost || 0) * 0.5);
+      const buildingValue = totalBuildingValue(tile, property.buildingType, property.level, recoveryRate);
+      const topFloorValue = property.level > 0 ? Math.round(constructionCost(tile, property.buildingType, property.level) * recoveryRate) : 0;
       const mortgageValue = property.isMortgaged ? 0 : Math.round(Number(tile?.price || 0) * 0.5);
       return {
         tileId,
@@ -57,6 +71,7 @@ export function getDebtPortfolio(state, player, debt = state.pendingDebt) {
         level: Number(property.level || 0),
         isMortgaged: Boolean(property.isMortgaged),
         buildingValue,
+        topFloorValue,
         mortgageValue,
         liquidatableValue: buildingValue + mortgageValue
       };
@@ -75,6 +90,7 @@ export function getDebtPortfolio(state, player, debt = state.pendingDebt) {
     stockValue,
     propertyValue,
     liquidatableTotal,
+    marketClosed: isRestDay(state),
     solvent: liquidatableTotal >= amountDue,
     source: getDebtSourceInfo(state, debt)
   };

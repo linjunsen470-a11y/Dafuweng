@@ -1,6 +1,8 @@
+import { CARD_CAPACITY, PER_ITEM_CAPACITY, countItem } from './InventoryManager.js';
 import { cardManager } from './CardManager.js';
 import { getMagicPreview } from './MagicRules.js';
-import { residentialRent, propertyLimit } from './GameRules.js';
+import { constructionCost, residentialRent, propertyLimit } from './GameRules.js';
+import { quotePropertyAction } from './PropertyRules.js';
 import { chooseRouteByPlan } from './RouteDecisionRules.js';
 
 export class AIPlayer {
@@ -8,24 +10,31 @@ export class AIPlayer {
     const reserveByDifficulty = { EASY: 2500, NORMAL: 1200, HARD: 500 };
     const safetyReserve = reserveByDifficulty[aiPlayer.aiDifficulty] ?? 1200;
     const strategyReserve = aiPlayer.aiStrategy === 'PROPERTY' ? Math.round(safetyReserve * 0.5) : safetyReserve;
-    if (aiPlayer.cash - landData.price < strategyReserve) return false;
+    const price = gameState ? quotePropertyAction(gameState, aiPlayer, landData.id) : landData.price;
+    if (aiPlayer.cash - price < strategyReserve) return false;
     if (!gameState) return true;
     const groupTiles = gameState.mapDefinition.tiles.filter(tile => tile.group && tile.group === landData.group);
     const ownedInGroup = groupTiles.filter(tile => gameState.propertyManager.getProperty(tile.id)?.owner === aiPlayer.id).length;
     const groupPressure = groupTiles.length ? ownedInGroup / groupTiles.length : 0;
-    const baseRent = landData.tolls?.[0] || 0;
-    const valueScore = baseRent / Math.max(1, landData.price);
-    return landData.large || groupPressure >= 0.34 || valueScore >= 0.13 || aiPlayer.cash > landData.price * 2.2;
+    const baseRent = (landData.tolls?.[0] || 0) * gameState.priceIndex;
+    const valueScore = baseRent / Math.max(1, price);
+    return landData.large || groupPressure >= 0.34 || valueScore >= 0.13 || aiPlayer.cash > price * 2.2;
   }
 
   static evaluateLandUpgrade(aiPlayer, landData, currentLevel, gameState = null) {
-    if (currentLevel >= propertyLimit(gameState?.propertyManager?.getProperty(landData.id)?.buildingType, gameState?.mapId)) return false;
-    const upgradeCost = landData.buildCost || 600;
+    const manager = gameState?.propertyManager;
+    const type = manager?.getProperty(landData.id)?.buildingType;
+    if (currentLevel >= propertyLimit(type)) return false;
+    const upgradeCost = gameState ? quotePropertyAction(gameState, aiPlayer, landData.id, 'UPGRADE')
+      : constructionCost(landData, type, currentLevel + 1);
     const reserveByDifficulty = { EASY: 3000, NORMAL: 1800, HARD: 800 };
     const safetyReserve = reserveByDifficulty[aiPlayer.aiDifficulty] ?? 1800;
     if (aiPlayer.cash - upgradeCost < safetyReserve) return false;
-    const currentRent = residentialRent(landData, currentLevel);
-    const nextRent = residentialRent(landData, currentLevel + 1);
+    const quote = level => manager
+      ? manager.calculateToll(landData.id, gameState.newsEffect, gameState.priceIndex, aiPlayer, level)
+      : residentialRent(landData, level);
+    const currentRent = quote(currentLevel);
+    const nextRent = quote(currentLevel + 1);
     const roi = (nextRent - currentRent) / Math.max(1, upgradeCost);
     const opponents = gameState?.players?.filter(player => !player.isBankrupt && player.id !== aiPlayer.id).length || 1;
     return landData.large || (aiPlayer.aiStrategy === 'PROPERTY' && roi * opponents >= 0.22) || roi * opponents >= 0.45 || aiPlayer.cash > upgradeCost * 3;
@@ -38,7 +47,7 @@ export class AIPlayer {
       : aiPlayer.aiStrategy === 'CARD'
         ? ['SUMMON_GOD', 'REMOTE_DICE', 'RENT_SHIELD', 'CASH_TAX', 'DEMOLISH', 'IMMUNITY_CARD', 'CAR_CARD']
         : ['REMOTE_DICE', 'SUMMON_GOD', 'RENT_SHIELD', 'LAND_BUY', 'CASH_TAX', 'DEMOLISH', 'MISSILE', 'NUKES', 'TURTLE', 'OBSTACLE', 'IMMUNITY_CARD', 'CAR_CARD'];
-    if (aiPlayer.cards.length >= 8) return null;
+    if (aiPlayer.cards.length >= CARD_CAPACITY) return null;
     for (const cardId of preferred) {
       const card = cardManager.getCardById(cardId);
       const cost = gameEngine.getCardCost(aiPlayer, card);
@@ -68,13 +77,12 @@ export class AIPlayer {
   }
 
   static decideItemPurchase(aiPlayer, gameEngine) {
-    if ((aiPlayer.items?.length || 0) >= 8) return null;
     const preferred = aiPlayer.aiStrategy === 'ATTACK'
       ? ['MISSILE_ITEM', 'MINE_ITEM', 'BARRIER', 'CAR']
       : aiPlayer.vehicle === 'WALK' ? ['CAR', 'MOTOR', 'REMOTE_DICE_ITEM', 'BARRIER'] : ['REMOTE_DICE_ITEM', 'MINE_ITEM', 'MISSILE_ITEM'];
     return preferred.find(itemId => {
       const item = gameEngine.state.inventoryManager.getDefinition(itemId);
-      return item?.cost !== null && aiPlayer.cardPoints >= item.cost;
+      return item && item.cost !== null && countItem(aiPlayer, itemId) < PER_ITEM_CAPACITY && aiPlayer.cardPoints >= gameEngine.getItemCost(aiPlayer, item);
     }) || null;
   }
 
@@ -202,8 +210,6 @@ export class AIPlayer {
       const tile = gameState.getTile(tileId);
       const property = gameState.propertyManager.getProperty(tileId);
       if (!tile) return -100;
-      const boardGod = gameState.boardGods?.find(god => god.tileId === tileId);
-      if (boardGod) return this.scoreBoardGod(aiPlayer, boardGod.type);
       if (tile.type === 'GOD_FORTUNE' || tile.type === 'GOD_EARTH') return 80;
       if (tile.type === 'GOD_MISFORTUNE' || tile.type === 'GOD_BAD') return -80;
       if ((tile.type === 'PROPERTY' || tile.type === 'BIG_PROPERTY') && property?.owner === null && aiPlayer.cash > (tile.price || 0) + 1200) {
@@ -229,9 +235,4 @@ export class AIPlayer {
     return chooseRouteByPlan(aiPlayer, options, gameState, remainingSteps);
   }
 
-  static scoreBoardGod(aiPlayer, godType) {
-    const values = { GREAT_FORTUNE: 105, FORTUNE: 95, LUCK: 82, EARTH: 88, ANGEL: 74, MISFORTUNE: -105, BAD: -95, DEMON: -78 };
-    const base = values[godType] || 0;
-    return aiPlayer.aiStrategy === 'PROPERTY' && ['EARTH', 'ANGEL'].includes(godType) ? base + 20 : base;
-  }
 }

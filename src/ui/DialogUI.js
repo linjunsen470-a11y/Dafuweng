@@ -1,4 +1,3 @@
-import { MAX_PROPERTY_LEVEL } from '../game/GameRules.js';
 import { createLandDecisionModel } from './LandDecisionModel.js';
 export { createLandDecisionModel } from './LandDecisionModel.js';
 import { MinigameUI } from './MinigameUI.js';
@@ -38,7 +37,7 @@ export class DialogUI {
     document.getElementById('land-investment-details').open = false;
     document.getElementById('land-modal-subtitle').textContent = `${model.districtName} · ${model.buildingIcon} ${model.buildingName}`;
     badgeEl.textContent = action === 'BUY' ? 'LV 0 待开发地块' : `LV ${currentLevel} → LV ${model.targetLevel}`;
-    buildingArtEl.classList.toggle('land-tower-preview', model.artLevel === 5);
+    buildingArtEl.classList.toggle('land-tower-preview', model.artLevel >= 5);
     buildingArtEl.style.backgroundPosition = `${Math.min(model.artLevel, 4) * 25}% 50%`;
     buildingArtEl.style.setProperty('--district-color', model.districtColor);
     buildingArtEl.setAttribute('aria-label', `${model.buildingName} LV ${model.artLevel} 建筑预览`);
@@ -78,7 +77,7 @@ export class DialogUI {
         onBuy();
       };
       actionsEl.appendChild(btnBuy);
-    } else if (currentLevel < MAX_PROPERTY_LEVEL && onUpgrade) {
+    } else if (currentLevel < model.targetLevel && onUpgrade) {
       const btnUpgrade = document.createElement('button');
       btnUpgrade.id = 'btn-land-upgrade';
       btnUpgrade.className = 'btn-primary';
@@ -158,10 +157,10 @@ export class DialogUI {
       <div class="glass-card modal-box large-modal rules-help-box">
         <div class="modal-header"><h2>${firstRun ? '欢迎来到富翁帝国 3D' : '规则百科与快捷键'}</h2><button class="close-modal" aria-label="关闭">&times;</button></div>
         <div class="rules-help-grid">
-          <section><h3>🎲 回合</h3><p>掷骰前可交易股票、购买或使用卡片道具。机车最多 2 颗骰子，汽车和工程车最多 3 颗。</p></section>
+          <section><h3>🎲 回合</h3><p>掷骰前可交易股票、购买或使用卡片道具。普通掷骰按载具决定：步行 1 颗，机车 2 颗，汽车和工程车 3 颗。</p></section>
           <section><h3>🏙️ 地产</h3><p>普通地产可发展住宅或连锁店；大型地产可建设公园、商场、旅馆、能源驿站或研究所。</p></section>
-          <section><h3>📈 公司</h3><p>六家公司与股票联动。最大股东成为董事长，公司营收、利息、分红和乐透每 5 轮结算。</p></section>
-          <section><h3>🧰 道具</h3><p>卡片与道具各有 8 格容量。道路实体会在移动经过时触发，爆炸会摧毁载具。</p></section>
+          <section><h3>📈 公司</h3><p>六家公司与股票联动。最大股东成为董事长，每人行动结束推进一天。每月 6 日分红并开奖，12 日存款结息 3%。从开局起每逢第 5 天银行和股市停业。</p></section>
+          <section><h3>🧰 道具</h3><p>手牌共可持有 8 张，每种道具最多可持有 8 件。道路实体会在移动经过时触发，爆炸会摧毁载具。</p></section>
           <section><h3>⌨️ 快捷键</h3><p><kbd>Space</kbd> 掷骰；鼠标拖动旋转地图；滚轮缩放；右上角按钮切换视角、天气和时间。</p></section>
           <section><h3>🏆 获胜</h3><p>令对手破产，或在轮次上限时拥有最高总资产。组队和领主模式使用各自团队目标。</p></section>
         </div>

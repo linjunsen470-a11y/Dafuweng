@@ -1,4 +1,5 @@
-import { COMPANY_PERKS, COMPANY_POLICIES, getCompanyPolicy } from '../game/CompanyRules.js';
+import { isRestDay } from '../game/CalendarRules.js';
+import { COMPANY_PERKS, COMPANY_POLICIES, getCompanyPolicy, getCompanyVisitQuote } from '../game/CompanyRules.js';
 
 const escapeHTML = value => String(value ?? '').replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[char]);
 
@@ -88,12 +89,13 @@ export class StockUI {
     if (this.activeTab === 'COMPANIES') return this.renderCompanies();
     const curPlayer = this.gameState.getCurrentPlayer();
     const stocks = this.gameState.stockMarket.stocks;
-    const canBuy = this.gameState.phase === 'PRE_ROLL_ACTION' && !curPlayer.isBankrupt && !curPlayer.isAI;
-    const canSell = canBuy || (this.gameState.phase === 'DEBT_SETTLEMENT'
+    const closed = isRestDay(this.gameState);
+    const canBuy = !closed && this.gameState.phase === 'PRE_ROLL_ACTION' && !curPlayer.isBankrupt && !curPlayer.isAI;
+    const canSell = canBuy || (!closed && this.gameState.phase === 'DEBT_SETTLEMENT'
       && this.gameState.pendingDebt?.debtorId === curPlayer.id && !curPlayer.isBankrupt && !curPlayer.isAI);
     document.getElementById('btn-stock-buy').disabled = !canBuy;
     document.getElementById('btn-stock-sell').disabled = !canSell;
-    document.getElementById('stock-trade-guidance').textContent = canBuy
+    document.getElementById('stock-trade-guidance').textContent = closed ? '休息日休市，明日恢复买卖。' : canBuy
       ? '掷骰前可买卖 · 使用现金结算'
       : canSell ? '偿债中可卖出股票回笼现金，不能买入。'
         : '本次到访可查看行情；买卖请在你的掷骰前打开「股市大盘」。';
@@ -160,6 +162,7 @@ export class StockUI {
         const shares = player.stocks?.[company.stockId]?.shares || 0;
         const perk = COMPANY_PERKS[company.perk];
         const policy = getCompanyPolicy(company);
+        const visit = getCompanyVisitQuote(this.gameState, company, player);
         const isChairman = company.chairmanId === player.id;
         const canSetPolicy = canAct && isChairman && !policy;
         const last = company.policyHistory?.at(-1);
@@ -173,6 +176,7 @@ export class StockUI {
           <div class="company-finance-grid"><div><span>公司金库</span><strong>$${company.treasury.toLocaleString()}</strong></div><div><span>周期营收</span><strong>$${company.periodRevenue.toLocaleString()}</strong></div>
             <div><span>上期分红</span><strong>$${company.lastDividend.toLocaleString()}</strong></div><div><span>你的持股</span><strong>${shares} 股</strong></div></div>
           <div class="company-perk"><span>${escapeHTML(perk?.icon || '🏢')}</span><div><strong>${escapeHTML(perk?.name || company.perk)}</strong><small>${escapeHTML(perk?.description || '')}</small></div></div>
+          <p>${escapeHTML(visit.service)} · ${escapeHTML(visit.basis)}。董事长免付。</p>
           <p class="company-policy-guidance">${escapeHTML(guidance)}</p>
           ${policy ? `<div class="company-active-policy" tabindex="-1"><span>${policy.icon}</span><div><strong>执行中 · ${policy.name}</strong><small>${escapeHTML(policy.description)}</small></div></div>`
             : `<div class="company-policy-options">${COMPANY_POLICIES.map(option => `<button class="btn-secondary btn-sm" data-company-policy="${option.id}" ${canSetPolicy && company.treasury >= option.cost ? '' : 'disabled'} ><strong>${option.icon} ${option.name} · $${option.cost}</strong><small>${escapeHTML(option.description)}</small><span>${company.treasury >= option.cost ? `金库余 $${(company.treasury - option.cost).toLocaleString()}` : `金库还差 $${(option.cost - company.treasury).toLocaleString()}`}</span></button>`).join('')}</div>`}

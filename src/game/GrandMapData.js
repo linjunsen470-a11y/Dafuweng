@@ -44,8 +44,8 @@ const SPECIAL_META = {
   [TileType.TREASURE]: { name: '山海宝箱', icon: '🎁', desc: '随机获得现金、点券或卡片' },
   [TileType.MONSTER]: { name: '怪兽出没', icon: '👾', desc: '怪兽会夷平一栋最高级的对手建筑' },
   [TileType.GOD_FORTUNE]: { name: '福星驿站', icon: '🌟', spirit: 'LUCK', cardReward: 1, desc: '福星赠送卡片并带来置业好运' },
-  [TileType.GOD_MISFORTUNE]: { name: '穷神巷口', icon: '👻', desc: '穷神可能在这里附身' },
-  [TileType.GOD_EARTH]: { name: '土地公庙', icon: '⛰️', desc: '土地公会帮助占领沿途空地' }
+  [TileType.GOD_MISFORTUNE]: { name: '穷神巷口', icon: '👻', desc: '逆潮影附身，租金提高三成半' },
+  [TileType.GOD_EARTH]: { name: '土地公庙', icon: '⛰️', desc: '石印狸相伴，买地享六折' }
 };
 
 function createMainPositions() {
@@ -144,7 +144,7 @@ const tiles = positions.map((position, id) => {
   if (FACILITY_TYPES.has(id)) {
     const type = FACILITY_TYPES.get(id);
     const meta = {
-      [TileType.LOTTERY]: { name: '山海乐透站', icon: '🎰', desc: '购买号码并参与每轮乐透开奖' },
+      [TileType.LOTTERY]: { name: '山海乐透站', icon: '🎰', desc: '现金购买号码，每月 6 日开奖' },
       [TileType.MAGIC_HOUSE]: { name: '奇迹魔法屋', icon: '🔮', desc: '选择一项改变全局局势的魔法' },
       [TileType.MECHANISM]: { name: '潮汐机关塔', icon: '⚙️', desc: '切换本轮岛屿岔路通行方向' },
       [TileType.COMPANY]: id === 89

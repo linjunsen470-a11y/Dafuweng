@@ -105,7 +105,7 @@ export function buildRichVacantLot(tile, districtColor) {
   return group;
 }
 
-// Builds hand-painted Richman-4 Lv.0..Lv.5 residential & 6 commercial landmarks.
+// Residential lots use the existing painted materials at all levels.
 export function buildRichPropertyStructure({ level, ownerColor, buildingType, large }) {
   const group = new THREE.Group();
   const accent = new THREE.Color(ownerColor ?? '#ffaa00');
@@ -271,7 +271,7 @@ export function buildRichPropertyStructure({ level, ownerColor, buildingType, la
     addNightWindows(group, 3, 2.4, 2.1, 1.08, 1.24, windowMat);
     topHeight = 6.82;
   } else {
-    // Lv.5 Grand Richman-4 Landmark Skyscraper with wedding-cake tiers & golden star spire!
+    // The top two levels share a tiered tower. The sixth adds an observatory.
     addBox(group, 2.86, 1.32, 2.78, trimMat, 0, 0.8, 0);
     addBox(group, 2.68, 3.25, 2.6, towerWall, 0, 3.04, 0);
     addBox(group, 2.86, 0.24, 2.78, roofMat, 0, 4.74, 0);
@@ -280,12 +280,17 @@ export function buildRichPropertyStructure({ level, ownerColor, buildingType, la
     addBox(group, 1.56, 0.74, 1.56, roofMat, 0, 7.62, 0);
     addBox(group, 1.22, 0.28, 1.22, goldMat, 0, 8.08, 0);
     const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.13, 1.35, 8), goldMat);
-    spire.position.y = 8.84;
+    const observatoryHeight = level >= 6 ? 1.25 : 0;
+    if (observatoryHeight) {
+      addBox(group, 1.14, 1.02, 1.14, glassMat, 0, 8.72, 0);
+      addBox(group, 1.48, 0.24, 1.48, goldMat, 0, 9.34, 0);
+    }
+    spire.position.y = 8.84 + observatoryHeight;
     const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.26, 14, 12), new THREE.MeshBasicMaterial({ color: '#fff3a1' }));
-    beacon.position.y = 9.58;
+    beacon.position.y = 9.58 + observatoryHeight;
     beacon.userData.isBeacon = true;
     group.add(spire, beacon);
-    topHeight = 9.65;
+    topHeight = 9.65 + observatoryHeight;
   }
 
   group.add(createPropertyBadgeSprite(ownerColor, level, buildingType, topHeight));
@@ -293,10 +298,10 @@ export function buildRichPropertyStructure({ level, ownerColor, buildingType, la
 }
 
 export function decorateOriginalBuilding(group, model, { level, ownerColor, buildingType, large }) {
-  const levels = [[1, 1], [0.98, 1], [1.04, 1.08], [1.12, 1.38], [1.18, 1.48], [1.24, 1.62]];
+  const levels = [[1, 1], [0.98, 1], [1.04, 1.08], [1.12, 1.38], [1.18, 1.48], [1.24, 1.62], [1.28, 1.88]];
   const [sx, sy] = buildingType && buildingType !== 'RESIDENTIAL'
     ? [large ? 1.14 : 1.06, large ? 1.18 : 1.08]
-    : (levels[Math.min(5, Math.max(0, level))] || [1, 1]);
+    : (levels[Math.min(6, Math.max(0, level))] || [1, 1]);
   model.scale.set(model.scale.x * sx, model.scale.y * sy, model.scale.z * sx);
 
   if (ownerColor != null) {

@@ -36,11 +36,63 @@ describe('debt settlement rules', () => {
       cash: 100,
       deposit: 400,
       stockValue: 500,
-      propertyValue: 1100,
-      liquidatableTotal: 2100,
+      propertyValue: 1160,
+      liquidatableTotal: 2160,
       solvent: false,
       source: { label: '绿洲 1号过路费', creditorName: '债权人' }
     });
+  });
+
+  it('skips a research-locked building and liquidates a different lot to finish paying rent', () => {
+    const { state, engine, debtor, creditor } = setup();
+    state.setMap('fortune-crossroads');
+    state.propertyManager.buyProperty(18, debtor.id, 'LAB');
+    state.propertyManager.upgradeProperty(18);
+    state.researchTasks.push({ tileId: 18, playerId: debtor.id, itemId: 'ROBOT_WORKER', roundsRemaining: 1 });
+    state.propertyManager.buyProperty(1, debtor.id);
+    state.propertyManager.upgradeProperty(1);
+    state.propertyManager.upgradeProperty(1);
+    enterDebt(state, debtor, creditor, 400);
+
+    const portfolio = getDebtPortfolio(state, debtor);
+    expect(portfolio.properties.map(entry => entry.tileId)).toEqual([1]);
+    expect(portfolio.properties[0].topFloorValue).toBe(330);
+    expect(engine.getLegalActions(debtor.id).some(action => action.tileId === 18)).toBe(false);
+    const result = engine.execute({ type: 'AUTO_SETTLE_DEBT', playerId: debtor.id });
+    expect(result).toMatchObject({ success: true, type: 'DEBT_PAID', amount: 400 });
+    expect(debtor.cash).toBe(30);
+    expect(state.propertyManager.getProperty(18)).toMatchObject({ level: 1, isMortgaged: false });
+  });
+
+  it('finishes insolvency with no mortgageable property when an active project locks the only lab', () => {
+    const { state, engine, debtor, creditor } = setup();
+    state.setMap('fortune-crossroads');
+    state.propertyManager.buyProperty(18, debtor.id, 'LAB');
+    state.researchTasks.push({ tileId: 18, playerId: debtor.id, itemId: 'ROBOT_WORKER', roundsRemaining: 1 });
+    enterDebt(state, debtor, creditor, 400);
+    expect(getDebtPortfolio(state, debtor)).toMatchObject({ solvent: false, propertyValue: 0 });
+    expect(engine.getLegalActions(debtor.id).some(action => action.type === 'MORTGAGE_PROPERTY')).toBe(false);
+    expect(engine.execute({ type: 'AUTO_SETTLE_DEBT', playerId: debtor.id }).type).toBe('PLAYER_BANKRUPT');
+  });
+
+  it('restores an old debt without inventory offers or debtor listings while retaining other sellers’ land', () => {
+    const { state, debtor, creditor } = setup();
+    state.propertyManager.buyProperty(1, debtor.id);
+    state.propertyManager.buyProperty(3, creditor.id);
+    debtor.items = ['MOTOR'];
+    enterDebt(state, debtor, creditor, 400);
+    const snapshot = state.createSnapshot();
+    snapshot.marketOffers = [
+      { id: 'debtor', kind: 'PROPERTY', contentId: 1, sellerId: debtor.id, price: 800 },
+      { id: 'tool', kind: 'ITEM', contentId: 'MOTOR', sellerId: debtor.id, price: 800 },
+      { id: 'other', kind: 'PROPERTY', contentId: 3, sellerId: creditor.id, price: 1200 }
+    ];
+    const restored = new GameState();
+    restored.restoreSnapshot(snapshot);
+    expect(restored.marketOffers.map(offer => offer.id)).toEqual(['other']);
+    expect(new GameEngine(restored).execute({ type: 'AUTO_SETTLE_DEBT', playerId: debtor.id }).type).toBe('DEBT_PAID');
+    expect(restored.propertyManager.getProperty(1).isMortgaged).toBe(true);
+    expect(restored.players[debtor.id].items).toEqual(['MOTOR']);
   });
 
   it('offers deposit withdrawal but never offers redemption during a debt crisis', () => {
@@ -84,6 +136,17 @@ describe('debt settlement rules', () => {
     expect(result.type).toBe('DEBT_PAID');
     expect(debtor.deposit).toBe(300);
     expect(debtor.stocks.TECH.shares).toBe(4);
+  });
+
+  it('keeps shopping points and inventory out of cash debt settlement', () => {
+    const { state, engine, debtor, creditor } = setup();
+    enterDebt(state, debtor, creditor, 200);
+    debtor.cardPoints = 1000;
+    const before = [...debtor.items];
+    expect(getDebtPortfolio(state, debtor)).toMatchObject({ liquidatableTotal: 100, solvent: false });
+    expect(engine.execute({ type: 'SELL_INVENTORY', playerId: debtor.id,
+      payload: { kind: 'ITEM', contentId: before[0] } }).success).toBe(false);
+    expect(debtor).toMatchObject({ cardPoints: 1000, cash: 100, items: before });
   });
 
   it('clears non-property inventory when bankruptcy is declared', () => {

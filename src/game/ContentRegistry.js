@@ -11,16 +11,16 @@ export const GAME_MODES = [
 ];
 
 export const BUILDINGS = [
-  { id: 'PARK', name: '生态公园', icon: '🌳', maxLevel: 1, rentMultiplier: 0, buildMultiplier: 0.55, description: '免费休憩并获得点券与负面免疫；相邻地产租金提升 20%' },
-  { id: 'MALL', name: '潮流商场', icon: '🛍️', maxLevel: 4, rentMultiplier: 1.35, buildMultiplier: 1.15, description: '收取较高消费费用，并向访客返还会员点券' },
-  { id: 'HOTEL', name: '云端旅馆', icon: '🏨', maxLevel: 4, rentMultiplier: 1.05, buildMultiplier: 1.1, description: '收费并令访客独立入住 1 至 3 回合' },
-  { id: 'GAS_STATION', name: '能源驿站', icon: '⛽', maxLevel: 1, rentMultiplier: 0.35, buildMultiplier: 0.7, description: '只向载具收费，并让后续两次掷骰额外前进 1 步' },
-  { id: 'LAB', name: '未来研究所', icon: '🧪', maxLevel: 4, rentMultiplier: 0, buildMultiplier: 1.25, description: '研发高级道具；开放日向访客及业主发放技术点券' }
+  { id: 'PARK', name: '生态公园', icon: '🌳', maxLevel: 1, buildMultiplier: 0.55, description: '免费休憩并获得点券与负面免疫；相邻地产租金提升 20%' },
+  { id: 'MALL', name: '潮流商场', icon: '🛍️', maxLevel: 4, buildMultiplier: 1.15, description: '消费额随商场等级提高，付款后按等级返还会员点券' },
+  { id: 'HOTEL', name: '云端旅馆', icon: '🏨', maxLevel: 4, buildMultiplier: 1.1, description: '入住 1 至 3 回合，房费按旅馆等级和入住时长结算' },
+  { id: 'GAS_STATION', name: '能源驿站', icon: '⛽', maxLevel: 1, buildMultiplier: 0.7, description: '步行免费。载具支付基础费及本趟里程费，两轮每格 $15，四轮每格 $28。调校后两次掷骰各加 1 步' },
+  { id: 'LAB', name: '未来研究所', icon: '🧪', maxLevel: 4, buildMultiplier: 1.25, description: '研发高级道具；开放日向访客及业主发放技术点券' }
 ];
 
 export const ITEMS = [
-  { id: 'MOTOR', name: '风驰机车', icon: '🏍️', cost: 80, sellPrice: 40, targetType: 'NONE', description: '将载具升级为机车，最多投掷 2 颗骰子' },
-  { id: 'CAR', name: '星际跑车', icon: '🏎️', cost: 150, sellPrice: 75, targetType: 'NONE', description: '将载具升级为汽车，最多投掷 3 颗骰子' },
+  { id: 'MOTOR', name: '风驰机车', icon: '🏍️', cost: 80, sellPrice: 40, targetType: 'NONE', description: '将载具升级为机车，每次投掷 2 颗骰子' },
+  { id: 'CAR', name: '星际跑车', icon: '🏎️', cost: 150, sellPrice: 75, targetType: 'NONE', description: '将载具升级为汽车，每次投掷 3 颗骰子' },
   { id: 'ROBOT_DOLL', name: '清道机器人', icon: '🤖', cost: 20, sellPrice: 10, targetType: 'TILE', description: '清除前方道路实体' },
   { id: 'BARRIER', name: '折叠路障', icon: '🚧', cost: 30, sellPrice: 15, targetType: 'TILE', description: '放置令经过者停下的路障' },
   { id: 'MINE_ITEM', name: '震荡地雷', icon: '💣', cost: 30, sellPrice: 15, targetType: 'TILE', description: '炸伤经过者并摧毁载具' },
@@ -35,23 +35,23 @@ export const ITEMS = [
 ];
 
 export const COMPANIES = [
-  { id: 'AURORA_RETAIL', name: '极光百货', stockId: 'BEVERAGE', icon: '🏬', baseFee: 360, perk: 'SHOP' },
-  { id: 'HARBOR_INSURANCE', name: '蓝港保险', stockId: 'HARBOR', icon: '🛟', baseFee: 300, perk: 'INSURANCE' },
-  { id: 'SKY_TRANSIT', name: '天际交通', stockId: 'ENERGY', icon: '🚝', baseFee: 420, perk: 'TRANSIT' },
-  { id: 'NOVA_BUILD', name: '新星营造', stockId: 'REALTY', icon: '🏗️', baseFee: 440, perk: 'BUILD' },
-  { id: 'CLOUD_COMPUTE', name: '云端计算', stockId: 'TECH', icon: '💻', baseFee: 390, perk: 'TECH' },
-  { id: 'SUMMIT_MATERIAL', name: '峰岳材料', stockId: 'MINING', icon: '⛏️', baseFee: 410, perk: 'MATERIAL' }
+  { id: 'AURORA_RETAIL', kind: 'RETAIL', name: '极光百货', stockId: 'BEVERAGE', icon: '🏬', baseFee: 360, perk: 'SHOP' },
+  { id: 'HARBOR_INSURANCE', kind: 'INSURANCE', name: '蓝港保险', stockId: 'HARBOR', icon: '🛟', baseFee: 300, perk: 'INSURANCE' },
+  { id: 'SKY_TRANSIT', kind: 'TRANSIT', name: '天际交通', stockId: 'ENERGY', icon: '🚝', baseFee: 420, perk: 'TRANSIT' },
+  { id: 'NOVA_BUILD', kind: 'CONSTRUCTION', name: '新星营造', stockId: 'REALTY', icon: '🏗️', baseFee: 440, perk: 'BUILD' },
+  { id: 'CLOUD_COMPUTE', kind: 'BANKING', name: '云端计算', stockId: 'TECH', icon: '💻', baseFee: 390, perk: 'TECH' },
+  { id: 'SUMMIT_MATERIAL', kind: 'ENERGY', name: '峰岳材料', stockId: 'MINING', icon: '⛏️', baseFee: 410, perk: 'MATERIAL' }
 ];
 
 export const GODS = [
-  { id: 'FORTUNE', name: '金运精灵', tone: 'GOOD', turns: 5, description: '租金减半，命运现金奖励提高 50%' },
-  { id: 'GREAT_FORTUNE', name: '大福精灵', tone: 'GOOD', turns: 5, description: '免除租金，每回合获得 $500' },
-  { id: 'LUCK', name: '筑梦精灵', tone: 'GOOD', turns: 5, description: '买地升级免费，每回合获得 25 PTS' },
-  { id: 'EARTH', name: '拓土精灵', tone: 'GOOD', turns: 4, description: '免费占领经过的无主地产并加盖一级' },
-  { id: 'MISFORTUNE', name: '漏财精灵', tone: 'BAD', turns: 5, description: '每回合损失 10% 现金，支付双倍租金' },
-  { id: 'BAD', name: '失意精灵', tone: 'BAD', turns: 5, description: '无法买地升级、移动减半并损失点券' },
-  { id: 'ANGEL', name: '繁荣精灵', tone: 'GOOD', turns: 5, description: '经过地产时免费升级一层建筑' },
-  { id: 'DEMON', name: '荒芜精灵', tone: 'BAD', turns: 5, description: '经过地产时拆除一层建筑' }
+  { id: 'FORTUNE', name: '潮灯使', tone: 'GOOD', days: 5, rentMultiplier: 0.75, description: '租金打七五折，命运现金奖励增加两成' },
+  { id: 'GREAT_FORTUNE', name: '曜帆使', tone: 'GOOD', days: 5, nextType: 'FORTUNE', dailyIncome: 85, description: '免付租金，每日收入 $85，期满化为潮灯使' },
+  { id: 'LUCK', name: '织彩雀', tone: 'GOOD', days: 6, description: '买地和升级时按七折支付' },
+  { id: 'EARTH', name: '石印狸', tone: 'GOOD', days: 6, description: '买地享受六折地价' },
+  { id: 'MISFORTUNE', name: '逆潮影', tone: 'BAD', days: 5, rentMultiplier: 1.35, nextType: 'DEMON', description: '租金增加三成半，期满化为雾蚀蛾' },
+  { id: 'BAD', name: '绊线偶', tone: 'BAD', days: 5, description: '暂缓买地与施工，移动步数减半并向上取整' },
+  { id: 'ANGEL', name: '檐光燕', tone: 'GOOD', days: 6, description: '经过自有、未抵押的住宅时免费加盖一层' },
+  { id: 'DEMON', name: '雾蚀蛾', tone: 'BAD', days: 5, description: '经过自有、未抵押的住宅时损失一层建筑' }
 ];
 
 export const MAGIC_CONDITIONS = [

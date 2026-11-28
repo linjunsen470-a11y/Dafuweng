@@ -1,7 +1,7 @@
 import { inventoryEntries } from './InventoryEntries.js';
 import { cardManager } from '../game/CardManager.js';
 import { ITEMS } from '../game/ContentRegistry.js';
-import { CARD_CAPACITY, ITEM_CAPACITY } from '../game/InventoryManager.js';
+import { CARD_CAPACITY, PER_ITEM_CAPACITY, countItem } from '../game/InventoryManager.js';
 import {
   CARD_CATEGORIES,
   createCardPresentation,
@@ -50,10 +50,10 @@ export class ShopUI {
     this.shopOffer = offer;
     this.shopFilter = 'ALL';
     this.selectedShopKey = null;
-    this.shopTitle.textContent = offer ? `🏬 ${offer.tileName}` : '🏬 策略卡片中心';
+    this.shopTitle.textContent = offer ? `🏬 ${offer.tileName}` : '🏬 点券商店';
     this.shopSubtitle.textContent = offer
       ? `第 ${offer.round} 轮限定货架 · 到店专享 ${Math.round(offer.discountRate * 100)}% 折扣`
-      : `${cardManager.getAllCards().length} 张策略卡 · 稀有度、目标与战术情报一览`;
+      : `${cardManager.getAllCards().length} 张策略卡 · 使用点券兑换卡片与道具`;
     this.shopVisitBanner.classList.toggle('hidden', !offer);
     this.shopVisitBanner.innerHTML = offer ? `
       <strong>✨ 到店会员价已生效</strong>
@@ -104,14 +104,16 @@ export class ShopUI {
       const cost = this.gameEngine
         ? this.gameEngine.getCardCost(player, card, this.shopOffer?.tileId)
         : (player.skillName === '商业奇才' ? Math.round(card.cost * 0.85) : card.cost);
-      return { key: `CARD:${card.id}`, kind: 'CARD', definition: card, presentation: createCardPresentation(card, { cost, points: player.cardPoints }) };
+      return { key: `CARD:${card.id}`, kind: 'CARD', definition: card, count: player.cards.length, capacity: CARD_CAPACITY,
+        presentation: createCardPresentation(card, { cost, points: player.cardPoints }) };
     });
     const tools = this.shopOffer
       ? this.shopOffer.itemIds.map(itemId => ITEMS.find(item => item.id === itemId)).filter(Boolean)
       : ITEMS.filter(item => item.cost !== null);
     return [...cardEntries, ...tools.map(tool => {
       const cost = this.gameEngine ? this.gameEngine.getItemCost(player, tool, this.shopOffer?.tileId) : tool.cost;
-      return { key: `ITEM:${tool.id}`, kind: 'ITEM', definition: tool, presentation: createItemPresentation(tool, { cost, points: player.cardPoints }) };
+      return { key: `ITEM:${tool.id}`, kind: 'ITEM', definition: tool, count: countItem(player, tool.id), capacity: PER_ITEM_CAPACITY,
+        presentation: createItemPresentation(tool, { cost, points: player.cardPoints }) };
     })];
   }
 
@@ -129,9 +131,9 @@ export class ShopUI {
     this.shopGrid.innerHTML = '';
     visible.forEach(entry => this.shopGrid.appendChild(this.createEntryCard(entry, {
       selected: entry.key === this.selectedShopKey,
-      capacityText: entry.kind === 'CARD' ? `卡片 ${player.cards?.length || 0}/${CARD_CAPACITY}` : `道具 ${player.items?.length || 0}/${ITEM_CAPACITY}`,
+      capacityText: `${entry.kind === 'CARD' ? '手牌' : '同类道具'} ${entry.count}/${entry.capacity}`,
       primaryLabel: entry.kind === 'CARD' ? '兑换卡片' : '购买道具',
-      primaryDisabled: !entry.presentation.affordable,
+      primaryDisabled: !entry.presentation.affordable || entry.count >= entry.capacity,
       onSelect: () => { this.selectedShopKey = entry.key; this.renderShop(); },
       onPrimary: () => this.buyEntry(entry, player)
     })));
@@ -142,18 +144,12 @@ export class ShopUI {
     const command = entry.kind === 'CARD'
       ? { type: 'BUY_CARD', playerId: player.id, payload: { cardId: entry.definition.id, tileId: this.shopOffer?.tileId } }
       : { type: 'BUY_ITEM', playerId: player.id, payload: { itemId: entry.definition.id, tileId: this.shopOffer?.tileId } };
-    const result = this.gameEngine
-      ? this.gameEngine.execute(command)
-      : { success: player.cardPoints >= entry.presentation.cost };
-    if (result.success) {
-      if (!this.gameEngine && entry.kind === 'CARD') {
-        player.cardPoints -= entry.presentation.cost;
-        player.cards.push(entry.definition.id);
-      }
+    const result = this.gameEngine?.execute(command);
+    if (result?.success) {
       this.audioManager.playCardSpell();
       this.showAcquisition(entry);
     } else {
-      this.gameState.addLog(`⚠️ ${result.reason || '无法兑换该内容'}`, 'danger');
+      this.gameState.addLog(`⚠️ ${result?.reason || '无法兑换该内容'}`, 'danger');
     }
     this.renderShop();
     this.onUpdateHUD?.();
@@ -181,7 +177,7 @@ export class ShopUI {
   renderInventory() {
     const player = this.gameState.getCurrentPlayer();
     const entries = inventoryEntries(player, this.gameEngine);
-    this.inventorySubtitle.textContent = `策略卡 ${player.cards?.length || 0}/${CARD_CAPACITY} · 科技道具 ${player.items?.length || 0}/${ITEM_CAPACITY} · 掷骰前使用`;
+    this.inventorySubtitle.textContent = `策略卡 ${player.cards?.length || 0}/${CARD_CAPACITY} · 道具每种限 ${PER_ITEM_CAPACITY} 件 · 掷骰前使用`;
     this.renderTabs(this.inventoryTabs, entries, this.inventoryFilter, filter => {
       this.inventoryFilter = filter;
       this.selectedInventoryKey = null;
@@ -248,7 +244,8 @@ export class ShopUI {
     }
     const view = entry.presentation;
 
-    const status = mode === 'SHOP'
+    const full = mode === 'SHOP' && entry.count >= entry.capacity;
+    const status = full ? '已达持有上限' : mode === 'SHOP'
       ? (view.affordable ? '点数充足，可以兑换' : `还差 ${Math.max(0, view.cost - Number(this.gameState.getCurrentPlayer().cardPoints || 0))} PTS`)
       : (view.enabled ? (view.targetCount ? `当前检测到 ${view.targetCount} 个合法目标` : '当前回合可以立即使用') : view.disabledReason);
     container.className = `card-detail-panel rarity-${view.rarity.id.toLowerCase()}`;
@@ -257,7 +254,7 @@ export class ShopUI {
       <div class="card-detail-heading"><small>卡片妙用</small><h3>${view.name}</h3><p>${view.desc}</p></div>
       <div class="card-detail-meta"><span><b>目标</b>${view.targetLabel}</span><span><b>时机</b>${view.timing}</span><span><b>类型</b>${view.category.icon} ${view.category.label}</span></div>
       <div class="card-tactical-note"><b>战术参谋</b><p>${view.tacticalNote}</p></div>
-      <div class="card-detail-status ${mode === 'INVENTORY' && !view.enabled || mode === 'SHOP' && !view.affordable ? 'blocked' : 'ready'}"><i></i>${status}</div>
+      <div class="card-detail-status ${mode === 'INVENTORY' && !view.enabled || mode === 'SHOP' && (!view.affordable || full) ? 'blocked' : 'ready'}"><i></i>${status}</div>
     `;
   }
 }

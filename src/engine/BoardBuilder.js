@@ -1183,12 +1183,9 @@ export class BoardBuilder {
     }
     const group = new THREE.Group();
     const manager = state.propertyManager;
-    for (const [id, others] of manager.streetLinks) {
-      const lot = manager.getProperty(id);
-      if (lot?.owner == null || lot.isMortgaged) continue;
-      for (const other of others) {
-        const neighbor = manager.getProperty(other);
-        if (other <= id || neighbor?.owner !== lot.owner || neighbor.isMortgaged) continue;
+    for (const [id, lot] of manager.properties) {
+      for (const other of manager.streetChain(id)) {
+        if (other <= id) continue;
         const a = this.buildingMeshes.get(id)?.position;
         const b = this.buildingMeshes.get(other)?.position;
         if (!a || !b) continue;

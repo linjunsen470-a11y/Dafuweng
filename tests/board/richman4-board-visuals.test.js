@@ -73,10 +73,10 @@ describe('Richman 4 board path, tile art, and property building visuals', () => 
     }
   });
 
-  it('escalates procedural residential heights from Lv.1 to Lv.5 and supports all commercial types', () => {
+  it('escalates procedural residential heights from Lv.1 to Lv.6 and supports all commercial types', () => {
     const spy = stubCanvas2D();
     try {
-      const heights = [1, 2, 3, 4, 5].map(level => {
+      const heights = [1, 2, 3, 4, 5, 6].map(level => {
         const mesh = buildRichPropertyStructure({ level, ownerColor: '#ff5e7e', buildingType: 'RESIDENTIAL', large: false });
         const box = new THREE.Box3().setFromObject(mesh);
         return box.max.y;

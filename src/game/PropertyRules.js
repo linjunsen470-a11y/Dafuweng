@@ -1,4 +1,7 @@
+import { spiritRent } from './GodRules.js';
+import { getModePropertyCostMultiplier } from './ModeRules.js';
 import { COLOR_GROUPS, TileType, isPropertyTile } from './BoardData.js';
+import { buildingValue, constructionCost } from './GameRules.js';
 import { BUILDINGS } from './ContentRegistry.js';
 import { hasChairmanPerk } from './CompanyRules.js';
 
@@ -12,14 +15,13 @@ export function getPropertyPortfolio(state, playerId) {
     .filter(([, property]) => property.owner === playerId)
     .map(([tileId, property]) => {
       const tile = state.getTile(tileId);
-      const building = BUILDINGS.find(entry => entry.id === property.buildingType);
-      const buildCost = Math.round((tile.buildCost || 0) * (building?.buildMultiplier || 1));
+      const buildCost = constructionCost(tile, property.buildingType, Math.max(1, property.level));
       const liquidationValue = Math.round(buildCost * (hasChairmanPerk(state, playerId, 'MATERIAL') ? 0.65 : 0.5));
       return {
         tileId, tile, property, buildCost, liquidationValue,
         buildingLabel: BUILDING_LABELS[property.buildingType] || property.buildingType,
         rent: state.propertyManager.calculateToll(tileId, state.newsEffect, state.priceIndex),
-        value: Math.max(0, (tile.price || 0) + buildCost * (property.level || 0) - (property.isMortgaged ? property.mortgageValue || 0 : 0)),
+        value: Math.max(0, (tile.price || 0) + buildingValue(tile, property.buildingType, property.level) - (property.isMortgaged ? property.mortgageValue || 0 : 0)),
         monopoly: state.propertyManager.checkGroupMonopoly(playerId, tile.group),
         listed: state.marketOffers?.some(offer => offer.kind === 'PROPERTY' && Number(offer.contentId) === Number(tileId)) || false,
         researchTask: state.researchTasks?.find(task => task.tileId === Number(tileId)) || null
@@ -82,4 +84,31 @@ export function chooseAIPropertyManagement(player, state) {
     if (building) return { type: 'SELL_BUILDING', tileId: building.tileId };
   }
   return null;
+}
+
+export function quotePropertyAction(state, player, tileId, action = 'BUY') {
+  const tile = state.getTile(tileId);
+  if (!tile || !player) return 0;
+  const property = state.propertyManager.getProperty(tileId);
+  const multiplier = state.priceIndex * getModePropertyCostMultiplier(state.gameMode);
+  let cost = action === 'UPGRADE'
+    ? Math.round(constructionCost(tile, property?.buildingType, (property?.level || 0) + 1) * multiplier)
+    : Math.round((tile.price || 0) * multiplier);
+  if (player.godType === 'LUCK') cost = Math.round(cost * 0.7);
+  if (player.godType === 'EARTH' && action === 'BUY') cost = Math.round(cost * 0.6);
+  if (player.skillName === '商业奇才') cost = Math.round(cost * 0.85);
+  else if (action === 'UPGRADE' && player.skillName === '商业神童') cost = Math.round(cost * 0.75);
+  if (hasChairmanPerk(state, player.id, 'BUILD')) cost = Math.round(cost * 0.85);
+  return cost;
+}
+
+export function quoteRentPayment(state, visitor, owner, tileId) {
+  const base = state.propertyManager.calculateToll(tileId, state.newsEffect, state.priceIndex, visitor);
+  if (base <= 0) return { amount: 0, insuranceDiscount: 0 };
+  let amount = spiritRent(base, visitor.godType);
+  if (owner.skillName === '土地公庇护') amount = Math.round(amount * 1.2);
+  if (owner.skillName === '皇家威严') amount = Math.round(amount * 1.25);
+  if (!hasChairmanPerk(state, visitor.id, 'INSURANCE')) return { amount, insuranceDiscount: 0 };
+  const insured = Math.max(1, Math.round(amount * 0.8));
+  return { amount: insured, insuranceDiscount: amount - insured };
 }
