@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { traceTideIslandShore } from '../game/HarborCoastline.js';
 import {classicStreetRows} from './ClassicFrontages.js';
+import { createReefPlanting, createTidalShelves } from './TidalLandscape.js';
 
 // Paint one continuous pedestrian surface beneath the tiled roads, gates and arcades.
 // Coordinates are in board units; no part of this surface is a selectable road.
@@ -16,11 +18,8 @@ export function createStreetAprons(map){
   let coastPoints,landscape;
   if(pier){
     // Reuse the same shoreline for the land paint and the sloping 3D rock face.
-    const shore=new THREE.Shape();shore.moveTo(-35,-7);
-    shore.bezierCurveTo(-39,-18,-25,-24,-17,-24);shore.bezierCurveTo(-7,-23,-2,-33,11,-29);
-    shore.bezierCurveTo(21,-26,35,-21,36,-11);shore.bezierCurveTo(35,-3,42,4,37,12);
-    shore.bezierCurveTo(34,16,28,14,23,17.2);shore.bezierCurveTo(14,23.5,3,25.7,-7,24.3);
-    shore.bezierCurveTo(-17,29,-27,22,-30,15);shore.bezierCurveTo(-34,9,-39,1,-35,-7);
+    const shore = new THREE.Shape();
+    traceTideIslandShore(shore);
     coastPoints=shore.getPoints(12);
     const coast=new Path2D();
     coastPoints.forEach((p,i)=>i?coast.lineTo(p.x,p.y):coast.moveTo(p.x,p.y));coast.closePath();
@@ -104,18 +103,7 @@ export function createStreetAprons(map){
   hull.position.set(42.4,-.55,-2.5);island.add(hull);
   beam(42.4,.24,-2.15,1.15,.68,1.1,bollard);beam(42.4,.67,-2.15,1.45,.16,1.43,piling);
 
-  const verts=[],colors=[];
-  const sand=new THREE.Color('#dbb889'),wet=new THREE.Color('#839b86');
-  for(let i=1;i<coastPoints.length;i++){
-    const a=coastPoints[i-1],b=coastPoints[i];
-    for(const [p,lower] of [[a,false],[b,false],[a,true],[b,false],[b,true],[a,true]]){
-      verts.push(p.x*(lower?1.034:1),lower?-.68:.014,p.y*(lower?1.034:1));
-      const color=lower?wet:sand;colors.push(color.r,color.g,color.b);
-    }
-  }
-  const geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
-  geom.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geom.computeVertexNormals();
-  island.add(new THREE.Mesh(geom,new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide})));
+  island.add(createTidalShelves(coastPoints.map(p => [p.x, p.y]), map.id), createReefPlanting());
   const waterCanvas=document.createElement('canvas');waterCanvas.width=waterCanvas.height=256;
   const water=waterCanvas.getContext('2d');water.fillStyle='#65a9ac';water.fillRect(0,0,256,256);
   for(let i=0;i<54;i++){

@@ -23,6 +23,7 @@ import { createHospitalClinic } from './HospitalStreet.js';
 import { createRoadNetwork } from './RoadNetwork.js';
 import { createRoadEncounter } from './RoadEncounters.js';
 import { createStreetLinkRibbon } from './BoardPathVisuals.js';
+import { routeChoiceColor } from '../game/QuayRoutes.js';
 import { createRichTileMaterial } from './BoardTileArt.js';
 import { applyPropertyLighting, createOwnerBasePlatform } from './PropertyBadges.js';
 import { buildRichVacantLot, buildRichPropertyStructure } from './PropertyBuildings.js';
@@ -30,6 +31,8 @@ import { getRichmanTexture } from './RichmanTextures.js';
 import { harborTileStyle } from './HarborBoardStyle.js';
 import { HarborStreets, facingRoad } from './HarborStreets.js';
 import { harborFacility, facilityFacing } from './HarborFacilities.js';
+import { createStreetServiceLandmark } from './StreetServiceLandmarks.js';
+import { planStreetServiceSites } from './StreetServiceSites.js';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BOARD_TILES, COLOR_GROUPS, TileType, isPropertyTile } from '../game/BoardData.js';
@@ -239,12 +242,8 @@ export class BoardBuilder {
       tileMesh.position.copy(pos);
       if (inset) {
         tileMesh.position.y = 0.275;
-        // ROAD stepping-stone medallions use circular alphaTest top; hide square side walls on ROAD only
+        // The transparent edge of the numbered milestone reveals the paving below.
         sideMat.visible = tileData.type !== TileType.ROAD;
-      }
-      if (tileData.type === TileType.ROAD && tileData.position) {
-        const next = tileDefinitions.find(item => item.id === tileData.next?.[0]);
-        if (next?.position) tileMesh.rotation.y = Math.atan2(next.position.x - tileData.position.x, next.position.z - tileData.position.z);
       }
       tileMesh.receiveShadow = true;
       tileMesh.castShadow = true;
@@ -285,17 +284,6 @@ export class BoardBuilder {
       this.scene3D.container.dataset.mapId = mapDefinition.id;
     }
     this.createRoadNetwork(mapDefinition);
-    mapDefinition.tiles.forEach((tileData) => {
-      const mesh = this.tileMeshes[tileData.id];
-      if (!mesh) return;
-      mesh.userData.tileData = tileData;
-      const isFork = (tileData.next || []).length > 1;
-      const topMaterial = mesh.material[2];
-      if (topMaterial?.isMeshStandardMaterial) {
-        topMaterial.emissive?.set(isFork ? 0x00bcd4 : 0x000000);
-        topMaterial.emissiveIntensity = isFork ? 0.22 : 0;
-      }
-    });
     this.rebuildMapLandmarks(mapDefinition);
     this.createMapEnvironment(mapDefinition);
     this.loadHarborStreets();
@@ -538,14 +526,13 @@ export class BoardBuilder {
     return group;
   }
 
-  setRouteChoices(tileIds = []) {
-    const selected = new Set(tileIds);
+  setRouteChoices(tileIds = [], originId = null) {
     this.tileMeshes.forEach((mesh, tileId) => {
       const top = mesh?.material?.[2];
       if (!top?.isMeshStandardMaterial) return;
-      const isChoice = selected.has(tileId);
-      top.emissive?.set(isChoice ? 0x00e5ff : ((mesh.userData.tileData?.next || []).length > 1 ? 0x00bcd4 : 0x000000));
-      top.emissiveIntensity = isChoice ? 0.75 : ((mesh.userData.tileData?.next || []).length > 1 ? 0.22 : 0);
+      const index = tileIds.indexOf(tileId);
+      top.emissive.set(index < 0 ? 0 : routeChoiceColor(this.activeMapDefinition.id, originId, tileId, index));
+      top.emissiveIntensity = index < 0 ? 0 : .32;
     });
   }
 
@@ -582,12 +569,15 @@ export class BoardBuilder {
     this.specialTileMeshes.clear();
     this.vacantLotMeshes.clear();
 
+    const streetSites = planStreetServiceSites(mapDefinition);
     mapDefinition.tiles.forEach(tile => {
       const position = this.tilePositions[tile.id];
       if (!position) return;
       let group = null;
       const service = harborFacility(mapDefinition, tile);
-      if (service) group = this.createHarborFacility(tile, service);
+      const site = streetSites.get(tile.id);
+      if (site) group = createStreetServiceLandmark(tile, this.harborArt, service);
+      else if (service) group = this.createHarborFacility(tile, service);
       else if (tile.serviceFrontage) {
         const regionalShop = tile.type === TileType.CARD_SHOP && ['island-fork','taiwan-loop'].includes(mapDefinition.id);
         const building = regionalShop ? createCardHouse(mapDefinition.id === 'island-fork') : this.createFacilityLandmark(tile);
@@ -613,11 +603,11 @@ export class BoardBuilder {
         group = this.createFacilityLandmark(tile);
       }
       if (!group) return;
-      const anchor = service || tile.serviceFrontage?.position || (isPropertyTile(tile) && tile.lot?.position
+      const anchor = site || service || tile.serviceFrontage?.position || (isPropertyTile(tile) && tile.lot?.position
         ? tile.lot.position
         : this.getRoadsideAnchor(tile, position));
-      group.position.set(anchor.x, service || tile.serviceFrontage || (isPropertyTile(tile) && tile.lot?.position) || group.userData.originalHospital || group.userData.originalMagic || group.userData.originalStation ? .22 : position.y + 0.35, anchor.z);
-      group.rotation.y = service ? facilityFacing(tile, service) : tile.serviceFrontage ? tile.serviceFrontage.rotation : group.userData.originalStation ? Math.PI : tile.lot?.rotation || 0;
+      group.position.set(anchor.x, site || service || tile.serviceFrontage || (isPropertyTile(tile) && tile.lot?.position) || group.userData.originalHospital || group.userData.originalMagic || group.userData.originalStation ? .22 : position.y + 0.35, anchor.z);
+      group.rotation.y = site?.rotation ?? (service ? facilityFacing(tile, service) : tile.serviceFrontage ? tile.serviceFrontage.rotation : group.userData.originalStation ? Math.PI : tile.lot?.rotation || 0);
       if (isPropertyTile(tile) && tile.lot?.position) group.rotation.y = facingRoad(tile);
       if (tile.serviceFrontage && !service) group.position.y = .075;
       group.userData.baseY = group.position.y;

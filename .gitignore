@@ -23,3 +23,10 @@ qa/
 !/scripts/art/**
 !/scripts/qa/
 !/scripts/qa/**
+
+# Local Richman 4 reference downloads and extracted archives
+richman4-materials.zip
+richman4-materials-part[0-9][0-9].zip
+richman4-materials/
+richman4-materials-part[0-9][0-9]/
+大富翁4-已解密素材/

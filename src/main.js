@@ -173,6 +173,7 @@ class GameController {
   }
 
   applyDomainEvent(event) {
+    this.syncRouteMarkings();
     document.documentElement.classList.toggle('skip-ai-motion', Boolean(this.skipAIAnimations));
     this.boardEffects.present(event);
     if (!this.skipAIAnimations && !this.presentationUI.isReducedMotion()) this.pawnManager.reactToEvent({ playerId:this.gameState.currentPlayerIndex, ...event });
@@ -265,6 +266,7 @@ class GameController {
   }
 
   syncBoardAssets(force = false) {
+    this.syncRouteMarkings();
     this.pawnManager.syncVehicles(this.gameState.players);
     const activeRoadTiles = new Set(this.gameState.roadEntities.filter(entity => entity.data?.attachedPlayerId == null).map(entity => entity.tileId));
     const renderedRoadTiles = new Set([
@@ -287,6 +289,10 @@ class GameController {
     });
     this.boardBuilder.syncStreetLinks(this.gameState);
     this.syncedAssetRevision = this.gameState.assetRevision;
+  }
+
+  syncRouteMarkings() {
+    this.boardBuilder.roadGroup?.syncRouteMarkings?.(this.gameState.mapRuntime, this.gameState.getCurrentPlayer()?.direction || 1);
   }
 
   startGame() {
@@ -895,7 +901,7 @@ class GameController {
     while (this.gameState.pendingMove) {
       let result = this.gameEngine.execute({ type: 'ADVANCE_MOVE', playerId: curPlayer.id });
       if (result.type === 'ROUTE_CHOICE_REQUIRED') {
-        this.boardBuilder.setRouteChoices(result.options);
+        this.boardBuilder.setRouteChoices(result.options, curPlayer.currentTile);
         this.minimapUI.setRouteChoices(result.options);
         const selected = curPlayer.isSleepwalkingThisTurn
           ? this.gameState.rng.pick(result.options)

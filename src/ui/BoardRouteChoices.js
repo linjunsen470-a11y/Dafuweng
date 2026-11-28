@@ -1,8 +1,6 @@
 import * as THREE from 'three';
-import { quayRoutes } from '../game/QuayRoutes.js';
+import { quayRoutes, routeChoiceColor } from '../game/QuayRoutes.js';
 import { getRouteChoicePlans } from '../game/RouteDecisionRules.js';
-
-const routeColors = ['#ad482c', '#126e73', '#80528e', '#756123'];
 
 export function boardRouteChoices(state, player, options, remainingSteps) {
   return getRouteChoicePlans(state, player, options, remainingSteps).map((plan, index) => {
@@ -16,7 +14,7 @@ export function boardRouteChoices(state, player, options, remainingSteps) {
       id: plan.optionId,
       number: index + 1,
       label: quay?.name || entryName,
-      color: quay?.color || routeColors[index % routeColors.length],
+      color: routeChoiceColor(state.mapId, player.currentTile, plan.optionId, index),
       detail: `${via}${landing} · ${plan.destinationName} · ${plan.landingStop?.label || plan.outcome}`
     };
   });
