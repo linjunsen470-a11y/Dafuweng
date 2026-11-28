@@ -92,6 +92,7 @@ export class PawnManager {
         animateSpirits(this,time,reduced);
         this.pawns.forEach((pawn, idx) => {
           animateSkin(pawn,reduced);
+          if (pawn.inAmbulance) return;
           if (pawn.ride) {
             const facing = pawn.mesh.userData.isMoving ? pawn.characterMesh.rotation.y : idlePawnFacing(pawn.mesh, this.harborFacing || 0, now, reduced);
             poseBoardRide(pawn,facing,pawn.characterMesh.scale.x);
@@ -140,7 +141,10 @@ export class PawnManager {
   }
 
   syncVehicles(players) {
-    for (const pawn of this.pawns) syncBoardRide(pawn,players[pawn.id]?.vehicle);
+    for (const pawn of this.pawns) {
+      const player = players[pawn.id];
+      syncBoardRide(pawn, player?.hospitalTurns ? 'WALK' : player?.vehicle);
+    }
   }
 
   clearPawns() {
@@ -478,6 +482,7 @@ export class PawnManager {
       || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const groups = new Map();
     for (const pawn of this.pawns) {
+      if (pawn.inAmbulance) continue;
       if (pawn.mesh.userData.isMoving) {
         // A pawn leaving a crowded tile regains its walking scale on the first step.
         if (pawn.skin && !pawn.ride) {

@@ -1,32 +1,9 @@
 import { quietMotion } from './EffectTimeline.js';
 import * as THREE from 'three';
-import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { createVFXSprite } from './CartoonVFX.js';
 
-// Service vehicles may use both directions of the existing road graph.
-export function clinicRoute(state, start) {
-  const queue = [start];
-  const previous = new Map([[start, null]]);
-  for (let index = 0; index < queue.length; index++) {
-    const id = queue[index];
-    if (state.getTile(id)?.type === 'HOSPITAL') {
-      const path = [];
-      for (let at = id; at !== null; at = previous.get(at)) path.push(at);
-      return path.reverse();
-    }
-    for (const direction of [1, -1]) {
-      for (const next of state.mapRuntime.getNextOptions(id, direction)) {
-        if (previous.has(next)) continue;
-        previous.set(next, id);
-        queue.push(next);
-      }
-    }
-  }
-  return [];
-}
-
-export function showClinicPickup(view, pawn, points, handBack) {
-  if (!pawn?.mesh.parent || !points.length) return;
+export function showClinicPickup(view, pawn, points, signal) {
+  if (!pawn?.mesh.parent || !points.length || signal?.aborted || quietMotion()) return;
   const van = new THREE.Group(), cube = new THREE.BoxGeometry(), wheel = new THREE.CylinderGeometry(0.22, 0.22, 0.14, 14);
   const paints = ['#fff6dc', '#e14b3c', '#2c3e50', '#8cd4e8', '#ff5252'].map(color => new THREE.MeshStandardMaterial({ color, roughness: 0.35 }));
   const box = (x, y, z, w, h, d, paint) => {
@@ -44,14 +21,14 @@ export function showClinicPickup(view, pawn, points, handBack) {
   const sirenGlow = createVFXSprite('siren', { scale: 1.05, additive: true, opacity: 0.9 });
   sirenGlow.position.set(0.66, 1.48, 0);
   van.add(sirenGlow);
-  const rider=clone(pawn.skin?.figure || pawn.characterMesh);
+  // Seat the actual figure. Its skin may finish loading during the ride.
+  const rider = new THREE.Group();
   rider.name = 'clinic-passenger';
   rider.scale.setScalar(.62);
   rider.visible = false;
   van.add(rider);
-  const ride = pawn.skin?.actions.get('Ride')?.getClip();
-  const mixer = ride ? new THREE.AnimationMixer(rider) : null;
-  if (mixer) mixer.clipAction(ride).play();
+  const model = pawn.characterMesh;
+  const originalPose = new THREE.Matrix4();
   const seat = new THREE.Vector3(-.49,.81,0);
   const route = new THREE.CurvePath();
   for (let i=1;i<points.length;i++) {
@@ -71,22 +48,28 @@ export function showClinicPickup(view, pawn, points, handBack) {
   const cameraOffset = new THREE.Vector3(4,11,13);
   view.followObject(van,cameraOffset);
   return new Promise(resolve => {
-    let raf;
+    let raf, finished = false;
+    signal?.addEventListener('abort', finish, { once: true });
     const timeout = setTimeout(finish,duration+1750);
     function finish() {
-        clearTimeout(timeout);
-        cancelAnimationFrame(raf);
-        const ownsCamera = view.followedObject === van;
-        if (ownsCamera) view.stopFollowing({settle:false});
-        pawn.mesh.visible=wasVisible;
-        van.removeFromParent();
-        mixer?.stopAllAction();mixer?.uncacheRoot(rider);
-        cube.dispose(); wheel.dispose(); paints.forEach(material => material.dispose());
-        sirenGlow.geometry.dispose();
-        sirenGlow.material.dispose();
-        rider.traverse(node => { if (node.isSkinnedMesh) node.skeleton.dispose(); });
-        if (ownsCamera && pawn.mesh.parent) handBack();
-        resolve();
+      if (finished) return;
+      finished = true;
+      clearTimeout(timeout);
+      cancelAnimationFrame(raf);
+      signal?.removeEventListener('abort', finish);
+      const ownsCamera = view.followedObject === van;
+      if (ownsCamera) view.stopFollowing({ settle: false });
+      if (model.parent === rider) {
+        pawn.mesh.add(model);
+        originalPose.decompose(model.position, model.quaternion, model.scale);
+        pawn.inAmbulance = false;
+      }
+      pawn.mesh.visible = wasVisible;
+      van.removeFromParent();
+      cube.dispose(); wheel.dispose(); paints.forEach(material => material.dispose());
+      sirenGlow.geometry.dispose();
+      sirenGlow.material.dispose();
+      resolve(ownsCamera);
     }
     function frame(now) {
       const elapsed = now - start;
@@ -109,9 +92,16 @@ export function showClinicPickup(view, pawn, points, handBack) {
       }
       if (elapsed >= 450) {
         if (!rider.visible) {
-          pawn.mesh.getWorldPosition(boarding);
+          model.getWorldPosition(boarding);
+          originalPose.copy(model.matrix);
           van.worldToLocal(boarding);
-          pawn.mesh.visible = false; rider.visible = true;
+          rider.add(model);
+          model.position.set(0, 0, 0);
+          model.rotation.set(0, 0, 0);
+          model.scale.setScalar(1);
+          pawn.inAmbulance = true;
+          pawn.mesh.visible = false;
+          rider.visible = true;
         }
         const lift = Math.min(1, (elapsed - 450) / 470);
         rider.position.copy(boarding).lerp(seat, lift);
@@ -121,7 +111,6 @@ export function showClinicPickup(view, pawn, points, handBack) {
           rider.position.x -= leave;
           rider.position.y -= 0.65 * leave;
         }
-        mixer?.setTime(elapsed / 1000);
       }
       const flash = Math.sin(elapsed * 0.022) > 0;
       lamp.material.emissive.setHex(flash ? 0xff4433 : 0x3399ff);

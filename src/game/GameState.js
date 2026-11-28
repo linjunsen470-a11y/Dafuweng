@@ -1,3 +1,4 @@
+import { admitToHospital } from './HospitalRules.js';
 import { BOARD_TILES, TileType, PLAYER_PROFILES } from './BoardData.js';
 import { buildingValue as totalBuildingValue, constructionCost } from './GameRules.js';
 import { PropertyManager } from './PropertyManager.js';
@@ -106,6 +107,7 @@ export class GameState {
     this.propertyManager.init(this.mapDefinition.tiles, this.mapDefinition.id);
     this.stockMarket.reset();
     this.companyManager.reset();
+    this.logHistory = [];
     this.newsEffect = null;
     this.newsHistory = [];
     this.winner = null;
@@ -448,10 +450,11 @@ export class GameState {
     const expiredBombs = this.roadEntities.filter(entity => entity.type === 'TIME_BOMB'
       && entity.expiresRound !== null && entity.expiresRound !== undefined && entity.expiresRound <= this.round);
     expiredBombs.forEach(entity => {
-      this.players.filter(player => !player.isBankrupt && Math.abs(player.currentTile - entity.tileId) <= 1).forEach(player => {
+      const area = this.mapRuntime.getAreaTiles(entity.tileId, 1);
+      this.players.filter(player => !player.isBankrupt && area.includes(player.currentTile)).forEach(player => {
         player.vehicle = 'WALK';
         player.fuelBoostTurns = 0;
-        player.hospitalTurns = Math.max(player.hospitalTurns, 3);
+        admitToHospital(this, player, 3, '倒计时炸弹爆炸');
       });
       this.addLog(`💥 【${this.getTile(entity.tileId)?.name || entity.tileId}】的倒计时炸弹爆炸！`, 'danger');
     });
@@ -754,6 +757,13 @@ export class GameState {
     this.pendingMove = structuredClone(snapshot.pendingMove || null);
     this.pendingDebt = structuredClone(snapshot.pendingDebt || null);
     this.phaseBeforePause = snapshot.phaseBeforePause || null;
+    // Older clients could save an admitted player still waiting to roll.
+    const phaseKey = this.phase === GamePhase.PAUSED ? 'phaseBeforePause' : 'phase';
+    if (this.getCurrentPlayer()?.hospitalTurns > 0 &&
+        [GamePhase.PRE_ROLL_ACTION, GamePhase.ROLLING, GamePhase.MOVING, GamePhase.ROUTE_CHOICE].includes(this[phaseKey])) {
+      this[phaseKey] = GamePhase.LANDING_ACTION;
+      this.pendingMove = null;
+    }
     this.lottery = structuredClone(snapshot.lottery || { pot: 2000, tickets: [], lastNumber: null });
     this.boardGods = []; // Old saves may still contain roaming pieces.
     this.mechanismState = structuredClone(snapshot.mechanismState || { activeRoute: 0, locked: false });

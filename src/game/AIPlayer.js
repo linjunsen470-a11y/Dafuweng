@@ -4,6 +4,11 @@ import { getMagicPreview } from './MagicRules.js';
 import { constructionCost, residentialRent, propertyLimit } from './GameRules.js';
 import { quotePropertyAction } from './PropertyRules.js';
 import { chooseRouteByPlan } from './RouteDecisionRules.js';
+import { chooseBlastTarget, chooseTrapTarget, chooseTurnAroundTarget } from './AITargeting.js';
+
+function startingOut(state) {
+  return state.round === 1 && state.gameMode !== 'HEAT';
+}
 
 export class AIPlayer {
   static evaluateLandPurchase(aiPlayer, landData, gameState = null) {
@@ -41,7 +46,8 @@ export class AIPlayer {
   }
 
   static decideCardPurchase(aiPlayer, gameEngine) {
-    const heat = gameEngine?.state?.gameMode === 'HEAT';
+    if (startingOut(gameEngine.state)) return null; // Use the starting hand on the first outing.
+    const heat = gameEngine.state.gameMode === 'HEAT';
     const preferred = heat || aiPlayer.aiStrategy === 'ATTACK'
       ? ['NUKES', 'MISSILE', 'MINE', 'HIBERNATE', 'TURTLE', 'OBSTACLE', 'REMOTE_DICE']
       : aiPlayer.aiStrategy === 'CARD'
@@ -77,11 +83,12 @@ export class AIPlayer {
   }
 
   static decideItemPurchase(aiPlayer, gameEngine) {
-    const preferred = aiPlayer.aiStrategy === 'ATTACK'
+    const preferred = startingOut(gameEngine.state) ? ['CAR', 'MOTOR'] : aiPlayer.aiStrategy === 'ATTACK'
       ? ['MISSILE_ITEM', 'MINE_ITEM', 'BARRIER', 'CAR']
       : aiPlayer.vehicle === 'WALK' ? ['CAR', 'MOTOR', 'REMOTE_DICE_ITEM', 'BARRIER'] : ['REMOTE_DICE_ITEM', 'MINE_ITEM', 'MISSILE_ITEM'];
     return preferred.find(itemId => {
       const item = gameEngine.state.inventoryManager.getDefinition(itemId);
+      if ((itemId === 'CAR' && aiPlayer.vehicle === 'CAR') || (itemId === 'MOTOR' && aiPlayer.vehicle !== 'WALK')) return false;
       return item && item.cost !== null && countItem(aiPlayer, itemId) < PER_ITEM_CAPACITY && aiPlayer.cardPoints >= gameEngine.getItemCost(aiPlayer, item);
     }) || null;
   }
@@ -95,15 +102,10 @@ export class AIPlayer {
       if (!has(itemId)) continue;
       const targets = gameEngine.getItemAction(aiPlayer, itemId).targets || [];
       if (!targets.length) continue;
-      if (['NUCLEAR_MISSILE', 'MISSILE_ITEM'].includes(itemId)) {
-        const target = [...targets].sort((a, b) => {
-          const score = tileId => gameState.players.filter(player => player.id !== aiPlayer.id && player.currentTile === Number(tileId)).length * 100
-            + (gameState.propertyManager.getProperty(Number(tileId))?.level || 0) * 20;
-          return score(b.id) - score(a.id);
-        })[0];
-        return { itemId, targetId: target.id };
-      }
-      return { itemId, targetId: targets.at(-1).id };
+      const target = ['NUCLEAR_MISSILE', 'MISSILE_ITEM'].includes(itemId)
+        ? chooseBlastTarget(gameEngine, aiPlayer, targets, itemId === 'NUCLEAR_MISSILE' ? 2 : 1)
+        : chooseTrapTarget(gameState, aiPlayer, targets);
+      if (target) return { itemId, targetId: target.id };
     }
     return null;
   }
@@ -140,7 +142,13 @@ export class AIPlayer {
       const targets = action?.targets || [];
       if (!targets.length) continue;
       let target = targets[0];
-      if (['CASH_TAX', 'TURTLE', 'TURN_AROUND'].includes(cardId)) {
+      if (['MISSILE', 'NUKES'].includes(cardId)) {
+        target = chooseBlastTarget(gameEngine, aiPlayer, targets, cardId === 'NUKES' ? 2 : 1);
+      } else if (['OBSTACLE', 'MINE'].includes(cardId)) {
+        target = chooseTrapTarget(gameState, aiPlayer, targets);
+      } else if (cardId === 'TURN_AROUND') {
+        target = chooseTurnAroundTarget(gameState, aiPlayer, targets);
+      } else if (['CASH_TAX', 'TURTLE'].includes(cardId)) {
         target = [...targets].sort((a, b) =>
           (gameState.players[Number(b.id)]?.cash || 0) - (gameState.players[Number(a.id)]?.cash || 0))[0];
       }
@@ -149,7 +157,7 @@ export class AIPlayer {
           gameState.propertyManager.calculateToll(Number(b.id), gameState.newsEffect)
           - gameState.propertyManager.calculateToll(Number(a.id), gameState.newsEffect))[0];
       }
-      return { cardId, targetId: target.id };
+      if (target) return { cardId, targetId: target.id };
     }
 
     for (const cardId of aiPlayer.cards) {

@@ -1,4 +1,6 @@
 import {expect,it} from 'vitest';
+import { GameEngine } from '../src/game/GameEngine.js';
+import { GameState } from '../src/game/GameState.js';
 import {describePresentationEvent} from '../src/ui/PresentationUI.js';
 it('explains barrier placement without claiming an opponent-only trap',()=>{
  const state={players:[],getTile:()=>({name:'蓝湾码头 1号'})};
@@ -7,11 +9,24 @@ it('explains barrier placement without claiming an opponent-only trap',()=>{
  expect(describePresentationEvent({type:'ROAD_ENTITY_CHANGED',tileId:1,removed:true},state)).toEqual([]);
 });
 
-import {GameEngine} from '../src/game/GameEngine.js';
-it('publishes the placed barrier while consuming exactly one inventory item',()=>{
- const player={id:0,items:['BARRIER','BARRIER']};let removed=0;
- const entity={type:'BARRIER',tileId:1,ownerId:0};
- const facade={state:{assetRevision:0,inventoryManager:{getDefinition:()=>({}),removeItem:p=>{p.items.splice(0,1);removed++;}}},placeRoadEntity:()=>({success:true,type:'ROAD_ENTITY_CHANGED',entity})};
- const result=GameEngine.prototype.useItem.call(facade,player,'BARRIER',1);
- expect(result.events).toContainEqual({type:'ROAD_ENTITY_CHANGED',entity});expect(removed).toBe(1);expect(player.items).toEqual(['BARRIER']);expect(facade.state.assetRevision).toBe(1);
+it('publishes the placed barrier while consuming exactly one inventory item', () => {
+  const state = new GameState({ seed: 1 });
+  state.setupGame([{ profileIndex: 0 }, { profileIndex: 1 }]);
+  const player = state.players[0];
+  player.items = ['BARRIER', 'BARRIER'];
+  const engine = new GameEngine(state);
+  const result = engine.execute({ type: 'USE_ITEM', payload: { itemId: 'BARRIER', targetId: 1 } });
+  const [entity] = state.roadEntities;
+  expect(entity).toMatchObject({ type: 'BARRIER', tileId: 1, ownerId: 0 });
+  expect(result.events).toContainEqual({ type: 'ROAD_ENTITY_CHANGED', entity });
+  expect(player.items).toEqual(['BARRIER']);
+  expect(state.assetRevision).toBe(1);
+});
+
+it('names the player and street on both kinds of forced stop', () => {
+  const state = { players: [{ id: 1, name: '顾田野' }], getTile: () => ({ name: '蓝湾码头' }) };
+  for (const event of [{ type: 'OBSTACLE_CONSUMED' }, { type: 'ROAD_ENTITY_CHANGED', hitEntityType: 'BARRIER', removed: true }]) {
+    const [cue] = describePresentationEvent({ ...event, tileId: 1, playerId: 1 }, state);
+    expect(cue).toMatchObject({ title: '路障截停', detail: '顾田野 在蓝湾码头提前结束移动' });
+  }
 });
