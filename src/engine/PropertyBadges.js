@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getRichmanTexture } from './RichmanTextures.js';
+import { BUILDINGS } from '../game/ContentRegistry.js';
+import { propertyLimit } from '../game/GameRules.js';
 
 const badgeTextureCache = new Map();
 const signTextureCache = new Map();
@@ -11,14 +13,8 @@ function mergeTranslated(parts) {
   return merged;
 }
 
-const COMMERCIAL_LABELS = {
-  MALL: '🏬 商场',
-  HOTEL: '🏨 旅馆',
-  PARK: '🌳 公园',
-  GAS_STATION: '⛽ 油站',
-  LAB: '🔬 科研',
-  CHAIN_STORE: '🏪 连锁'
-};
+const commercialNames = new Map(BUILDINGS.map(building => [building.id, building.name]));
+commercialNames.set('CHAIN_STORE', '连锁店');
 
 function getBadgeTexture(ownerColor, level, buildingType) {
   const colorStr = new THREE.Color(ownerColor ?? '#ffaa00').getStyle();
@@ -30,11 +26,12 @@ function getBadgeTexture(ownerColor, level, buildingType) {
   canvas.height = 96;
   const ctx = canvas.getContext('2d');
 
-  const isMax = level >= 5;
-  const commLabel = COMMERCIAL_LABELS[buildingType];
-  const stars = level > 0 ? '★'.repeat(Math.min(5, level)) : '';
+  const limit = propertyLimit(buildingType);
+  const isMax = level >= limit;
+  const commLabel = commercialNames.get(buildingType);
+  const stars = level > 0 ? '★'.repeat(Math.min(limit, level)) : '';
   const text = commLabel
-    ? (level > 1 && buildingType !== 'PARK' && buildingType !== 'GAS_STATION' ? `${commLabel} ${stars}` : commLabel)
+    ? `${commLabel} ${level}/${limit}`
     : (level === 0 ? '⚑ 空地' : stars);
 
   // Soft drop shadow
@@ -74,9 +71,9 @@ function getBadgeTexture(ownerColor, level, buildingType) {
     : (level >= 4 ? '900 32px sans-serif' : '900 34px "Noto Sans SC", sans-serif');
   ctx.lineWidth = 6;
   ctx.strokeStyle = 'rgba(44, 22, 6, 0.85)';
-  ctx.strokeText(text, 128, 46);
+  ctx.strokeText(text, 128, 46, 205);
   ctx.fillStyle = level > 0 && !commLabel ? '#ffe761' : '#ffffff';
-  ctx.fillText(text, 128, 46);
+  ctx.fillText(text, 128, 46, 205);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -94,7 +91,7 @@ export function createPropertyBadgeSprite(ownerColor, level, buildingType, topHe
     depthWrite: false
   });
   const sprite = new THREE.Sprite(material);
-  const wide = Boolean(COMMERCIAL_LABELS[buildingType]) || level >= 4;
+  const wide = commercialNames.has(buildingType) || level >= 4;
   sprite.scale.set(wide ? 2.15 : 1.72, 0.66, 1);
   sprite.position.set(0, topHeight + 0.62, 0);
   sprite.renderOrder = 12;
@@ -229,4 +226,13 @@ export function createOwnerBasePlatform(ownerColor, large = false) {
   caps.userData.isOwnerBeacon = true;
   group.add(posts, caps);
   return group;
+}
+
+export function applyPropertyLighting(group, night) {
+  group.traverse(node => {
+    if (node.userData.isWindow) node.material.emissiveIntensity = night ? 1.6 : 0.35;
+    if (node.userData.isOwnerLight) node.material.emissiveIntensity = night ? 0.85 : 0.16;
+    if (node.userData.isOwnerBeacon && !node.userData.isPropertyBadge) node.material.opacity = night ? 1 : 0.86;
+    if (node.userData.isBuildingStandee) node.material.color.set(night ? '#9aa8c8' : '#ffffff');
+  });
 }

@@ -54,14 +54,14 @@ describe('continuous city quests', () => {
     expect(completed.at(-1)).toMatchObject({ type: 'QUEST_COMPLETED', progress: 3 });
   });
 
-  it('fails expired quests with a bounded points penalty', () => {
+  it('expires unfulfilled quests without spending the shop wallet', () => {
     const { state, player } = createGame();
     const started = startQuest(state, player, 'CARD_TACTIC');
     state.round = started.expiresRound + 1;
     player.cardPoints = 10;
     const events = processQuestDeadlines(state);
-    expect(events).toEqual([expect.objectContaining({ type: 'QUEST_FAILED', penaltyPoints: 10 })]);
-    expect(player.cardPoints).toBe(0);
+    expect(events).toEqual([expect.objectContaining({ type: 'QUEST_FAILED' })]);
+    expect(player.cardPoints).toBe(10);
     expect(state.questHistory[0].status).toBe('FAILED');
   });
 

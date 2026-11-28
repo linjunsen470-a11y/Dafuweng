@@ -19,7 +19,7 @@ export class BankUI {
         <section class="bank-center" role="dialog" aria-modal="true" aria-labelledby="bank-center-title">
           <header class="bank-center-header">
             <div><span>${passing ? '🚶 路过银行 · 快速柜台' : '🏦 大富翁银行柜台'}</span><h2 id="bank-center-title">🏦 富翁银行营业厅</h2><p>存钱领利息、取现买豪宅，手紧还能办应急贷款！</p></div>
-            <div class="bank-rate"><small>每期活期利息</small><strong>${Math.round(BANK_INTEREST_RATE * 100)}%</strong><em>每 5 轮自动派息</em></div>
+            <div class="bank-rate"><small>每期活期利息</small><strong>${Math.round(BANK_INTEREST_RATE * 100)}%</strong><em>每月 12 日收盘结息</em></div>
             <button type="button" class="close-modal bank-close" aria-label="离开银行">×</button>
           </header>
           <div class="bank-balance-strip">
@@ -77,7 +77,8 @@ export class BankUI {
         const sourceLabel = direction === 'DEPOSIT' ? '可存现金'
           : direction === 'WITHDRAW' ? '可取存款'
             : direction === 'LOAN' ? '可贷额度' : '可还贷款';
-        overlay.querySelector('.bank-source-balance').textContent = `${sourceLabel} ${money(source)}`;
+        const backing = direction === 'LOAN' && current.backing !== null ? ` · 董事长存款担保 ${money(current.backing)}` : '';
+        overlay.querySelector('.bank-source-balance').textContent = `${sourceLabel} ${money(source)}${backing}`;
         overlay.querySelector('.bank-cash-before').textContent = money(current.cash);
         overlay.querySelector('.bank-deposit-before').textContent = money(current.deposit);
         overlay.querySelector('.bank-loan-before').textContent = money(current.loan);
@@ -92,7 +93,7 @@ export class BankUI {
         const delta = overlay.querySelector('.bank-interest-delta');
         delta.textContent = `${current.interestDelta >= 0 ? '+' : '−'}${money(Math.abs(current.interestDelta))} 利息变化`;
         delta.className = `bank-interest-delta ${current.interestDelta >= 0 ? 'positive' : 'negative'}`;
-        overlay.querySelector('.bank-settlement').textContent = current.roundsUntilSettlement === 0 ? '本轮结束' : `${current.roundsUntilSettlement} 轮后`;
+        overlay.querySelector('.bank-settlement').textContent = current.daysUntilSettlement === 0 ? '今日收盘' : `${current.daysUntilSettlement} 天后`;
         overlay.querySelector('.bank-after-interest').textContent = money(current.depositAfter + current.projectedInterest);
         const risk = overlay.querySelector('.bank-risk');
         risk.className = `bank-risk risk-${current.risk.id.toLowerCase()}`;

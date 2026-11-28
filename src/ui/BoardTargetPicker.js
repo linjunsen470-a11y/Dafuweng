@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { createRouteNumber } from './BoardRouteChoices.js';
+import { playEffect, quietMotion } from '../engine/EffectTimeline.js';
 
 // The rules supply the IDs. The scene only translates a visible hit back to an ID.
 export class BoardTargetPicker {
@@ -29,6 +31,7 @@ export class BoardTargetPicker {
       bar.querySelector('button').hidden=true;
     }
     const choices = [];
+    const badges = [];
     const select = bar.querySelector('select');
     for (const option of options) {
       const pawn = playerTargets && this.pawns.pawns[option.id]?.mesh;
@@ -39,20 +42,29 @@ export class BoardTargetPicker {
       const marker = new THREE.Mesh(arrow || geometry, tint);
       marker.position.copy(position);
       marker.position.y += 0.24;
-      if(origin) marker.rotation.y=Math.atan2(origin.x-position.x,origin.z-position.z);
-      else marker.rotation.x = -Math.PI / 2;
+      if (origin) {
+        marker.rotation.y = Math.atan2(origin.x - position.x, origin.z - position.z);
+        const badge = createRouteNumber(option.number, option.color);
+        marker.add(badge);
+        badges.push(badge);
+      } else marker.rotation.x = -Math.PI / 2;
       marker.renderOrder = 26;
       group.add(marker);
       hits.set(marker, option.id);
       const object = pawn || this.board.tileMeshes[option.id];
       if (object) hits.set(object, option.id);
-      select.add(new Option(option.label, String(option.id)));
-      if (option.detail) {
+      const entry = document.createElement('option');
+      entry.textContent = origin ? `${option.number} · ${option.label} · ${option.detail}` : option.label;
+      entry.value = String(option.id);
+      select.append(entry);
+      if (origin) {
         const button=document.createElement('button');
         button.type='button';button.className='quay-route-choice';
         button.style.setProperty('--street-color',option.color);
         const name=document.createElement('strong'), detail=document.createElement('span');
+        name.dataset.routeNumber = String(option.number);
         name.textContent=option.label;detail.textContent=option.detail;
+        button.setAttribute('aria-label', `${option.number}号出口，${option.label}，${option.detail}`);
         button.append(name,detail);bar.append(button);choices.push([button,option.id]);
       }
     }
@@ -70,25 +82,24 @@ export class BoardTargetPicker {
     const canvas = this.scene.renderer.domElement;
     const events = new AbortController();
     const listen = (node, type, fn) => node.addEventListener(type, fn, { signal: events.signal });
-    let pulseRaf = null;
-    const pulseStart = performance.now();
-    const animateMarkers = now => {
-      const s = 1 + 0.12 * Math.sin((now - pulseStart) * 0.008);
-      for (const marker of group.children) {
-        marker.scale.setScalar(s);
-        if (!origin) marker.rotation.z = (now - pulseStart) * 0.0022;
-      }
-      pulseRaf = requestAnimationFrame(animateMarkers);
-    };
-    if (typeof requestAnimationFrame === 'function') pulseRaf = requestAnimationFrame(animateMarkers);
+    // Route arrows stay still while the player compares them. Other targets pulse briefly on entry.
+    const stopPulse = !origin && !quietMotion() && typeof requestAnimationFrame === 'function'
+      ? playEffect(850, t => {
+          for (const marker of group.children) marker.scale.setScalar(1 + .12 * Math.sin(t * Math.PI));
+        }, () => { for (const marker of group.children) marker.scale.setScalar(1); }, quietMotion)
+      : null;
     return new Promise(resolve => {
       const finish = id => {
-        if (pulseRaf) cancelAnimationFrame(pulseRaf);
+        stopPulse?.();
         events.abort();
         if (movingPawn?.parent) this.scene.followObject(movingPawn);
         group.removeFromParent();
         geometry.dispose();
         arrow?.dispose();
+        for (const badge of badges) {
+          badge.material.map.dispose();
+          badge.material.dispose();
+        }
         for (const marker of group.children) if (marker.material !== material) marker.material.dispose();
         material.dispose();
         bar.remove();

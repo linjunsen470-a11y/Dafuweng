@@ -15,11 +15,11 @@ function setup() {
 describe('city lottery decision model', () => {
   it('exposes crowding, owned tickets, draw timing and cold-number recommendations', () => {
     const { state, player } = setup();
-    state.round = 3;
+    state.calendar.day = 4;
     state.lottery.lastNumber = 8;
     state.lottery.tickets.push({ playerId: 1, number: 4 }, { playerId: 1, number: 4 }, { playerId: 0, number: 7 });
     const offer = getLotteryOffer(state, player);
-    expect(offer).toMatchObject({ lastNumber: 8, ownNumbers: [7], totalTickets: 3, roundsUntilDraw: 2 });
+    expect(offer).toMatchObject({ lastNumber: 8, ownNumbers: [7], totalTickets: 3, daysUntilDraw: 2 });
     expect(offer.numbers[3]).toMatchObject({ number: 4, ticketCount: 2, rivalCount: 2, owned: false });
     expect(offer.recommendedNumbers).not.toContain(4);
     expect(offer.recommendedNumbers).not.toContain(7);

@@ -73,7 +73,7 @@ export const CARDS = [
     cardImg: '/assets/card_fortune_god.svg',
     cost: 75,
     targetType: 'NONE',
-    desc: '召唤福神附体 3 回合，建房升级完全免费'
+    desc: '织彩雀相伴六天，买地和施工享七折'
   },
   {
     id: 'TURTLE',
@@ -91,7 +91,7 @@ export const CARDS = [
     cardImg: '/assets/card_car_card.svg',
     cost: 100,
     targetType: 'NONE',
-    desc: '获得豪华赛车载具，投掷骰子上限提升至 3 颗！'
+    desc: '获得豪华赛车载具，每次投掷 3 颗骰子！'
   },
   {
     id: 'CLEANSE',
@@ -253,7 +253,7 @@ export const CARDS = [
     cardImg: '/assets/card_summon_god.svg',
     cost: 70,
     targetType: 'NONE',
-    desc: '虔诚祈祷！随机召唤一位吉神（财神/福神/土地公/天使）附体'
+    desc: '鸣响海港风铃，邀请一位善意精灵相伴数天'
   },
   {
     id: 'BANISH_GOD',
@@ -262,7 +262,7 @@ export const CARDS = [
     cardImg: '/assets/card_banish_god.svg',
     cost: 40,
     targetType: 'NONE',
-    desc: '驱散自己身上附着的穷神、衰神或恶魔负面神仙'
+    desc: '与当前附身的精灵道别，立即结束其效果'
   },
   {
     id: 'AUCTION_CARD',

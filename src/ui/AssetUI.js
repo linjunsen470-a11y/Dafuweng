@@ -94,7 +94,7 @@ export class AssetUI {
       <div class="property-card-head"><div><span class="property-group-label">${escapeHTML(tile.group || '商业地产')}</span><h3>${escapeHTML(tile.name)}</h3></div>
         <span class="property-level ${property.isMortgaged ? 'mortgaged' : ''}">${property.isMortgaged ? '已抵押' : `LV ${property.level}`}</span></div>
       <div class="property-card-metrics"><div><span>建筑</span><strong>${escapeHTML(entry.buildingLabel)}</strong></div><div><span>租金</span><strong>$${entry.rent.toLocaleString()}</strong></div>
-        <div><span>净值</span><strong>$${entry.value.toLocaleString()}</strong></div><div><span>区域</span><strong>${entry.monopoly ? '垄断 ×2' : '经营中'}</strong></div></div>
+        <div><span>净值</span><strong>$${entry.value.toLocaleString()}</strong></div><div><span>区域</span><strong>${entry.monopoly ? '街区集齐' : '经营中'}</strong></div></div>
       ${entry.listed ? '<div class="property-lock-note">📣 正在交易大厅挂牌，需先撤单</div>' : ''}
       ${entry.researchTask ? `<div class="property-lock-note">🧪 正在研发 ${escapeHTML(entry.researchTask.itemId)}</div>` : ''}
       <div class="property-card-actions">

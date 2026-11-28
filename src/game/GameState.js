@@ -1,4 +1,5 @@
 import { BOARD_TILES, TileType, PLAYER_PROFILES } from './BoardData.js';
+import { buildingValue as totalBuildingValue, constructionCost } from './GameRules.js';
 import { PropertyManager } from './PropertyManager.js';
 import { StockMarket } from './StockMarket.js';
 import { EventManager } from './EventManager.js';
@@ -6,17 +7,16 @@ import { SeededRandom } from './SeededRandom.js';
 import { getMapDefinition } from './MapData.js';
 import { MapRuntime } from './MapRuntime.js';
 import { CompanyManager } from './CompanyManager.js';
-import { InventoryManager } from './InventoryManager.js';
-import { GODS, ITEMS } from './ContentRegistry.js';
+import { InventoryManager, addCard } from './InventoryManager.js';
+import { ITEMS } from './ContentRegistry.js';
 import { normalizeAuctionState } from './AuctionRules.js';
 import { expireMarketOffers, normalizeMarketOffer } from './MarketRules.js';
 import { applyModeCycleEffects, getModeCycleRounds } from './ModeRules.js';
 import { processQuestDeadlines } from './QuestRules.js';
-import { attachGod, tickGodAtTurnStart } from './GodRules.js';
+import { restorePossession } from './GodRules.js';
 import { normalizeMatchStatistics } from './MatchStatistics.js';
 import { createMatchReport } from './MatchReportRules.js';
-import { createEconomicCycleReport } from './EconomicReportRules.js';
-import { BANK_INTEREST_RATE } from './BankRules.js';
+import { createCalendar, restoreCalendar, finishCalendarDay, isRestDay, calendarDate } from './CalendarRules.js';
 
 export const GamePhase = {
   SETUP: 'SETUP',
@@ -43,6 +43,7 @@ export class GameState {
     this.maxRounds = maxRounds;
     this.currentPlayerIndex = 0;
     this.players = [];
+    this.calendar = createCalendar(this);
     this.propertyManager = new PropertyManager();
     this.stockMarket = new StockMarket();
     this.eventManager = new EventManager();
@@ -171,9 +172,8 @@ export class GameState {
         cash: cash,
         deposit: Math.max(0, Number(options.initialDeposit ?? 0)),
         cardPoints,
-        cards: startingCards.slice(0, 8),
+        cards: startingCards,
         items: ['REMOTE_DICE_ITEM', 'BARRIER', 'ROBOT_DOLL', 'MINE_ITEM'],
-        selectedDiceCount: 1,
         engineeringTurns: 0,
         stocks: {},
         currentTile: 0,
@@ -206,7 +206,7 @@ export class GameState {
       lord.isAI = true;
       lord.cash = Math.round(lord.cash * 1.6);
       lord.deposit = Math.round(lord.deposit * 1.5);
-      lord.cards.push('IMMUNITY', 'MISSILE', 'RENT_SHIELD');
+      ['IMMUNITY', 'MISSILE', 'RENT_SHIELD'].forEach(cardId => addCard(lord, cardId));
       lord.teamId = 'LORD';
       this.players.slice(0, -1).forEach(player => { player.teamId = 'CHALLENGERS'; });
     }
@@ -217,7 +217,7 @@ export class GameState {
         player.cardPoints = Math.max(player.cardPoints, 180);
       });
     }
-    this.initializeBoardGods();
+    this.calendar = createCalendar(this);
     this.captureTurnCheckpoint();
 
     this.addLog(`🎮 《富翁帝国》原创对局开启！基础初始资金 $${initialCash.toLocaleString()}，祝大家日进斗金！`, 'gold');
@@ -239,37 +239,6 @@ export class GameState {
 
   getCurrentPlayer() {
     return this.players[this.currentPlayerIndex];
-  }
-
-  initializeBoardGods() {
-    const tileCount = this.mapDefinition.tiles.length;
-    const types = GODS.map(god => god.id);
-    this.boardGods = types.map((type, index) => ({
-      id: `BOARD_GOD_${index}`,
-      type,
-      tileId: this.mapDefinition.tiles[Math.floor((index + 1) * tileCount / (types.length + 1))]?.id ?? 0,
-      direction: index % 2 ? -1 : 1
-    }));
-  }
-
-  moveBoardGods() {
-    this.boardGods.forEach(god => {
-      const steps = this.rng.int(1, 3);
-      const path = this.mapRuntime.projectPath(god.tileId, steps, god.direction, options => this.rng.pick(options));
-      if (path.length) god.tileId = path[path.length - 1];
-      if (this.rng.next() < 0.12) god.direction *= -1;
-    });
-  }
-
-  checkBoardGodCollision(player) {
-    const god = this.boardGods.find(item => item.tileId === player.currentTile);
-    if (!god) return null;
-    const attached = attachGod(player, god.type);
-    const negative = attached.rule.tone === 'BAD';
-    const relocation = this.rng.pick(this.mapDefinition.tiles)?.id ?? this.mapDefinition.spawnTile;
-    god.tileId = relocation;
-    this.addLog(`${attached.rule.icon} ${player.name} 遇到巡游精灵【${attached.rule.name}】，附身 ${attached.duration} 回合！`, negative ? 'danger' : 'gold');
-    return { ...god, previousGodType: attached.previousGodType, duration: attached.duration, name: attached.rule.name, icon: attached.rule.icon, tone: attached.rule.tone };
   }
 
   drawLottery() {
@@ -307,6 +276,7 @@ export class GameState {
     // A simultaneous hospital/hibernate wave is not a victory condition. Allow
     // enough full table rotations for the longest production status to expire.
     while (attempts < this.players.length * 12) {
+      finishCalendarDay(this);
       const previous = this.currentPlayerIndex;
       let nextIdx = (previous + 1) % this.players.length;
       while (this.players[nextIdx].isBankrupt && nextIdx !== previous) {
@@ -387,18 +357,11 @@ export class GameState {
     if (cur.rentShieldActiveThisTurn) cur.rentShieldTurns--;
     cur.negativeImmuneActiveThisTurn = cur.negativeImmuneTurns > 0;
     if (cur.negativeImmuneActiveThisTurn) cur.negativeImmuneTurns--;
-    const godEvents = tickGodAtTurnStart(this, cur);
-    this.pendingDomainEvents.push(...godEvents);
-    godEvents.forEach(event => {
-      if (event.type === 'GOD_DEPARTED') this.addLog(`🌫️ ${cur.name} 的巡游精灵离场了。`, 'accent');
-      if (event.type === 'GOD_TURN_EFFECT' && event.effect === 'CASH_GAIN') this.addLog(`💰 ${cur.name} 获得精灵收益 $${event.amount.toLocaleString()}。`, 'gold');
-      if (event.type === 'GOD_TURN_EFFECT' && event.effect === 'CASH_LOSS') this.addLog(`👻 ${this.players[event.playerId]?.name || cur.name} 被精灵收取 $${event.amount.toLocaleString()}。`, 'danger');
-    });
     if (cur.cash < 0) this.checkBankrupt(cur);
   }
 
   get priceIndex() {
-    return Number((1.0 + Math.floor((this.round - 1) / 5) * 0.2).toFixed(1));
+    return this.calendar.priceIndex;
   }
 
   onRoundEnd() {
@@ -407,8 +370,6 @@ export class GameState {
       this.newsEffect.remainingRounds--;
       if (this.newsEffect.remainingRounds <= 0) this.newsEffect = null;
     }
-    this.stockMarket.updateMarket();
-    this.moveBoardGods();
     const chairmanChanges = this.companyManager.updateChairmen(this.players);
     chairmanChanges.forEach(change => {
       const company = this.companyManager.get(change.companyId);
@@ -421,31 +382,9 @@ export class GameState {
     const expiredOffers = expireMarketOffers(this);
     if (expiredOffers.length) this.addLog(`⌛ 交易大厅有 ${expiredOffers.length} 笔挂牌到期下架。`, 'accent');
     if (this.round % this.economicCycle.roundsPerPeriod === 0) {
-      const period = this.economicCycle.period;
-      const before = this.players.map(player => ({ playerId: player.id, cash: player.cash, deposit: player.deposit, cardPoints: player.cardPoints || 0 }));
-      const lottery = this.drawLottery();
-      const interestPayments = [];
-      this.players.filter(player => !player.isBankrupt && player.deposit > 0).forEach(player => {
-        const interest = Math.round(player.deposit * BANK_INTEREST_RATE);
-        player.deposit += interest;
-        interestPayments.push({ playerId: player.id, amount: interest });
-        this.addLog(`🏦 ${player.name} 获得五轮定期利息 $${interest.toLocaleString()}。`, 'gold');
-      });
-      const settlements = this.companyManager.settle(this.players, this.rng);
-      settlements.forEach(settlement => {
-        const company = this.companyManager.get(settlement.companyId);
-        this.addLog(`🏢 【${company.name}】周期结算：分红 $${settlement.dividendPool.toLocaleString()}${settlement.policyId ? `，完成 ${settlement.policyId} 政策` : ''}。`, settlement.dividendPool > 0 ? 'gold' : 'accent');
-        this.pendingDomainEvents.push({ type: 'COMPANY_SETTLED', ...settlement });
-      });
-      const modeEvents = applyModeCycleEffects(this);
-      this.pendingDomainEvents.push(...modeEvents);
-      this.economicCycle.period++;
-      this.economicCycle.lastSettlementRound = this.round;
-      const report = createEconomicCycleReport({ state: this, period, round: this.round, before, lottery, interestPayments, settlements, modeEvents });
-      this.economicCycle.lastReport = report;
-      this.pendingDomainEvents.push({ type: 'ECONOMIC_CYCLE_ENDED', round: this.round, period, report });
+      this.pendingDomainEvents.push(...applyModeCycleEffects(this));
     }
-    this.addLog(`📈 第 ${this.round} 轮开始！【当前物价指数: ${this.priceIndex.toFixed(1)}x】股市大盘已刷新！`, 'accent');
+    this.addLog(`📈 第 ${this.round} 轮开始，当前物价 ${this.priceIndex} 倍。`, 'accent');
 
     const news = this.eventManager.triggerRandomNews(this);
     if (news) {
@@ -499,7 +438,7 @@ export class GameState {
       const item = ITEMS.find(definition => definition.id === task.itemId);
       this.addLog(added.success
         ? `🧪 ${player.name} 完成【${item?.name || task.itemId}】研发。`
-        : `🧪 ${player.name} 的研发已完成，但道具栏已满。`, added.success ? 'gold' : 'danger');
+        : `🧪 ${player.name} 的【${item?.name || task.itemId}】已达持有上限，本次成果未能入库。`, added.success ? 'gold' : 'danger');
       this.pendingDomainEvents.push({ type: 'RESEARCH_COMPLETED', playerId: player.id, itemId: task.itemId, itemName: item?.name, itemIcon: item?.icon, success: added.success });
     });
     this.researchTasks = this.researchTasks.filter(task => task.roundsRemaining > 0);
@@ -538,31 +477,6 @@ export class GameState {
     this.roadEntities = this.roadEntities.filter(entity => !entity.expiresRound || entity.expiresRound > this.round || entity.type === 'TIME_BOMB');
   }
 
-  // 检查玩家撞击/经过他人时的神明碰撞转移
-  checkGodCollision(movingPlayer) {
-    if (!movingPlayer || movingPlayer.isBankrupt) return [];
-    const events = [];
-    const sameTilePlayers = this.players.filter(p => !p.isBankrupt && p.id !== movingPlayer.id && p.currentTile === movingPlayer.currentTile);
-    sameTilePlayers.forEach(other => {
-      if (movingPlayer.godType && !other.godType) {
-        other.godType = movingPlayer.godType;
-        other.godTurns = movingPlayer.godTurns;
-        this.addLog(`✨ 擦肩而过！${movingPlayer.name} 的【${movingPlayer.godType}】转移到了 ${other.name} 身上！`, 'accent');
-        movingPlayer.godType = null;
-        movingPlayer.godTurns = 0;
-        events.push({ type: 'GOD_TRANSFERRED', fromPlayerId: movingPlayer.id, toPlayerId: other.id, playerId: other.id, godType: other.godType, duration: other.godTurns });
-      } else if (!movingPlayer.godType && other.godType) {
-        movingPlayer.godType = other.godType;
-        movingPlayer.godTurns = other.godTurns;
-        this.addLog(`✨ 擦肩而过！${movingPlayer.name} 从 ${other.name} 身上染上了【${movingPlayer.godType}】！`, 'accent');
-        other.godType = null;
-        other.godTurns = 0;
-        events.push({ type: 'GOD_TRANSFERRED', fromPlayerId: other.id, toPlayerId: movingPlayer.id, playerId: movingPlayer.id, godType: movingPlayer.godType, duration: movingPlayer.godTurns });
-      }
-    });
-    return events;
-  }
-
   checkBankrupt(player) {
     if (player.cash >= 0 || player.isBankrupt) {
       return { bankrupt: player.isBankrupt, liquidations: [] };
@@ -576,7 +490,7 @@ export class GameState {
       liquidations.push({ kind: 'DEPOSIT', value });
       if (player.cash >= 0) return { bankrupt: false, liquidations };
     }
-    for (const stockId of Object.keys(player.stocks || {})) {
+    for (const stockId of (isRestDay(this) ? [] : Object.keys(player.stocks || {}))) {
       const holding = player.stocks[stockId];
       if (!holding?.shares) continue;
       const shares = holding.shares;
@@ -592,8 +506,8 @@ export class GameState {
     for (const [tileId, property] of owned) {
       const tile = this.getTile(tileId) || BOARD_TILES[tileId];
       while (player.cash < 0 && property.level > 0) {
+        const value = Math.round(constructionCost(tile, property.buildingType, property.level) * 0.5);
         property.level--;
-        const value = Math.round((tile.buildCost || 0) * 0.5);
         player.cash += value;
         liquidations.push({ kind: 'BUILDING', tileId, level: property.level, value });
       }
@@ -656,7 +570,7 @@ export class GameState {
       const tile = this.getTile(tileIndex) || BOARD_TILES[tileIndex];
       propertyCount++;
       landValue += Math.max(0, (tile.price || 0) - (prop.isMortgaged ? (prop.mortgageValue || 0) : 0));
-      buildingValue += (tile.buildCost || 0) * prop.level;
+      buildingValue += totalBuildingValue(tile, prop.buildingType, prop.level);
     });
     const deposit = Math.round(player.deposit || 0);
     const loan = Math.round(player.loan || 0);
@@ -780,6 +694,7 @@ export class GameState {
       marketHistory: structuredClone(this.marketHistory),
       researchTasks: structuredClone(this.researchTasks),
       economicCycle: structuredClone(this.economicCycle),
+      calendar: { ...this.calendar },
       minigameState: structuredClone(this.minigameState),
       turnCheckpoint: structuredClone(this.turnCheckpoint),
       activeQuests: structuredClone(this.activeQuests),
@@ -799,7 +714,7 @@ export class GameState {
     this.gameMode = snapshot.gameMode || 'STANDARD';
     this.setMap(snapshot.mapId || 'city-loop');
     this.currentPlayerIndex = snapshot.currentPlayerIndex;
-    this.players = structuredClone(snapshot.players).map(player => ({
+    this.players = structuredClone(snapshot.players).map(({ selectedDiceCount, ...player }) => ({
       hibernateTurns: 0,
       sleepwalkTurns: 0,
       isSleepwalkingThisTurn: false,
@@ -807,13 +722,14 @@ export class GameState {
       deposit: 0,
       teamId: player.id,
       isLord: false,
+      cards: [],
+      cardPoints: 0,
       items: [],
-      selectedDiceCount: 1,
       engineeringTurns: 0,
       hotelTurns: 0,
       fuelBoostTurns: 0,
       ...player
-    }));
+    })).map(restorePossession);
     this.propertyManager.properties = new Map(structuredClone(snapshot.properties).map(([tileId, property]) => [
       tileId,
       {
@@ -839,8 +755,7 @@ export class GameState {
     this.pendingDebt = structuredClone(snapshot.pendingDebt || null);
     this.phaseBeforePause = snapshot.phaseBeforePause || null;
     this.lottery = structuredClone(snapshot.lottery || { pot: 2000, tickets: [], lastNumber: null });
-    this.boardGods = structuredClone(snapshot.boardGods || []);
-    if (!this.boardGods.length) this.initializeBoardGods();
+    this.boardGods = []; // Old saves may still contain roaming pieces.
     this.mechanismState = structuredClone(snapshot.mechanismState || { activeRoute: 0, locked: false });
     this.mechanismState.locked ??= Boolean(this.mechanismState.activeRoute);
     this.winningTeamId = snapshot.winningTeamId ?? null;
@@ -849,7 +764,9 @@ export class GameState {
     this.auction = normalizeAuctionState(structuredClone(snapshot.auction || null));
     this.phaseBeforeAuction = snapshot.phaseBeforeAuction || (this.auction?.bankruptcy ? 'LANDING_ACTION' : this.auction ? 'PRE_ROLL_ACTION' : null);
     this.bankruptcyAuctionQueue = structuredClone(snapshot.bankruptcyAuctionQueue || []);
-    this.marketOffers = structuredClone(snapshot.marketOffers || []).map(offer => normalizeMarketOffer(this, offer));
+    this.marketOffers = structuredClone(snapshot.marketOffers || [])
+      .filter(offer => offer.kind === 'PROPERTY' && offer.sellerId !== this.pendingDebt?.debtorId)
+      .map(offer => normalizeMarketOffer(this, offer));
     this.marketHistory = structuredClone(snapshot.marketHistory || []);
     this.researchTasks = structuredClone(snapshot.researchTasks || []);
     const cycleRounds = getModeCycleRounds(this.gameMode);
@@ -858,6 +775,8 @@ export class GameState {
     // The cycle length is a mode rule rather than mutable save data. Re-derive it
     // so older quick-mode saves immediately adopt the current four-round cycle.
     this.economicCycle.roundsPerPeriod = cycleRounds;
+    this.calendar = restoreCalendar(this, snapshot.calendar);
+    this.economicCycle.period = calendarDate(this).month;
     this.minigameState = structuredClone(snapshot.minigameState || null);
     this.turnCheckpoint = structuredClone(snapshot.turnCheckpoint || null);
     this.activeQuests = structuredClone(snapshot.activeQuests || []);

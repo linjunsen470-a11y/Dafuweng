@@ -20,7 +20,7 @@ export class RouteChoiceUI {
           <div class="route-encounters">${plan.encounters.length ? plan.encounters.slice(0, 4).map(event => `<span class="${event.tone}">${event.icon} ${event.label}</span>`).join('') : '<span class="neutral">✓ 沿途未发现特殊事件</span>'}</div>
           <footer><span>${plan.pathIds.length} 格${plan.stoppedEarly ? ' · 将提前截停' : ''}${plan.alternateCount ? ` · 后续还有 ${plan.alternateCount} 种分支` : ''}</span><strong>${plan.stoppedEarly ? '危险事件截停' : plan.toll ? `租金风险 ${money(plan.toll)}` : plan.purchasePrice ? `购地机会 ${money(plan.purchasePrice)}` : '安全落点'}</strong></footer>
         </button>`).join('')}</div>
-        <footer class="route-choice-footer"><span>路线评估已计入路障、地雷、神明、玩家与最终租金</span><strong>点击路线卡继续</strong></footer>
+        <footer class="route-choice-footer"><span>路线评估已计入路障、地雷、附身效果与落点租金</span><strong>点击路线卡继续</strong></footer>
       </section>`;
       const finish = optionId => { if (!this.overlay) return; this.overlay = null; overlay.classList.remove('is-visible'); setTimeout(() => overlay.remove(), 170); resolve(optionId); };
       overlay.querySelectorAll('[data-route]').forEach(button => { button.onclick = () => { this.audioManager?.playConfirm?.(); button.classList.add('is-selected'); setTimeout(() => finish(Number(button.dataset.route)), 220); }; });

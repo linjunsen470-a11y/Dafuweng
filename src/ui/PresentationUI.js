@@ -86,31 +86,19 @@ export function describePresentationEvent(event, state) {
       toast('🏬', event.offer?.tileName || '卡片屋限定货架', `获赠 ${event.amount || 0} PTS · 本轮 ${event.offer?.cardIds?.length || 0} 张卡片 · 到店折扣 ${Math.round((event.offer?.discountRate || 0) * 100)}%`, 'gold');
       break;
     case 'STATUS_APPLIED':
-      toast(event.icon || getGodRule(event.status)?.icon || '✨', '运势精灵附体', `${event.statusName || getGodRule(event.status)?.name || event.status} · 持续 ${event.duration} 回合`, event.tone || getGodRule(event.status)?.tone || 'gold');
-      break;
     case 'STATUS_CHANGED': {
       const rule = getGodRule(event.status);
-      if (rule) toast(rule.icon, '召唤巡游精灵', `${event.statusName || rule.name} · 持续 ${event.duration} 回合`, rule.tone);
+      if (rule) toast(rule.icon, '精灵附身', `${rule.name} · 相伴 ${event.duration} 天 · ${rule.description}`, rule.tone);
       break;
     }
-    case 'BOARD_GOD_COLLECTED':
-      toast(event.icon || '🧚', '邂逅巡游精灵', `${current?.name || '玩家'} 获得 ${event.godName || getGodRule(event.godType)?.name || event.godType} · ${event.duration} 回合`, event.tone || 'gold');
-      break;
-    case 'GOD_TRANSFERRED': {
-      const from = playerFor(state, event.fromPlayerId);
-      const to = playerFor(state, event.toPlayerId);
-      const rule = getGodRule(event.godType);
-      toast(rule?.icon || '✨', '擦肩转移', `${rule?.name || event.godType} 从 ${from?.name || '玩家'} 转移给 ${to?.name || '玩家'}`, rule?.tone || 'accent');
+    case 'GOD_TRANSFORMED': {
+      const rule = getGodRule(event.status);
+      toast(rule.icon, '精灵化形', `${getGodRule(event.previousGodType).name}化为${rule.name} · 相伴 ${event.duration} 天`, rule.tone);
       break;
     }
-    case 'GOD_TURN_EFFECT': {
+    case 'GOD_DAY_INCOME': {
       const rule = getGodRule(event.godType);
-      const detail = event.effect === 'CASH_GAIN' ? `获得 ${money(event.amount)}`
-        : event.effect === 'CASH_LOSS' ? `损失 ${money(event.amount)}`
-          : event.effect === 'CARD_POINTS' ? `获得 ${event.amount} PTS` : `损失 ${event.amount} PTS`;
-      if (event.effect === 'CASH_GAIN') cash(event.playerId, event.amount, rule?.name || '精灵收益');
-      if (event.effect === 'CASH_LOSS') cash(event.playerId, -event.amount, rule?.name || '精灵损失');
-      toast(rule?.icon || '✨', `${rule?.name || '精灵'}回合效果`, detail, rule?.tone || 'accent');
+      cash(event.playerId, event.amount, rule.name);
       break;
     }
     case 'GOD_DEPARTED':
@@ -142,11 +130,14 @@ export function describePresentationEvent(event, state) {
       const chairman = event.chairmanId === current?.id;
       if (event.fee > 0) cash(current?.id, -event.fee, '公司服务费');
       toast(company?.icon || '🏢', chairman ? '董事长视察' : '公司服务费',
-        `${current?.name || '玩家'} · ${company?.name || '公司'} · ${chairman ? '免服务费' : `支付 ${money(event.fee)}，计入公司营收`}；分红在周期结算`, chairman ? 'gold' : 'accent', true);
+        `${current?.name || '玩家'} · ${company?.name || '公司'} · ${event.service || '服务费'} · ${chairman ? '免服务费' : `支付 ${money(event.fee)}，计入公司营收`}；每月 6 日分红`, chairman ? 'gold' : 'accent', true);
       break;
     }
     case 'LOTTERY_BOUGHT':
       toast('🎰', '乐透券购买成功', `${(event.numbers || [event.number]).join('、')} 号 · 奖池 ${money(event.pot)}`, 'accent');
+      break;
+    case 'MARKET_CLOSED':
+      toast('🗓️', '今日休息', '银行和股市明日恢复营业。', 'accent');
       break;
     case 'BANK_TRANSFERRED':
       toast('🏦', event.direction === 'DEPOSIT' ? '定期存款已入账' : event.direction === 'WITHDRAW' ? '可用现金已到账' : '银行账户已更新', event.projectedInterest === undefined ? `${money(event.amount)} 账户变动` : `${money(event.amount)} · 下期利息 ${money(event.projectedInterest)}`, 'accent');
@@ -155,7 +146,7 @@ export function describePresentationEvent(event, state) {
       toast(event.itemIcon || '🧪', `研发启动 · ${event.itemName || event.task?.itemId}`, `${event.discipline || '科技项目'} · ${event.task?.roundsRemaining || 1} 轮后交付${event.accelerated ? ' · 董事长加速' : ''}`, 'accent');
       break;
     case 'RESEARCH_COMPLETED':
-      toast(event.success ? event.itemIcon || '💡' : '⚠️', event.success ? '研发成果已交付' : '研发成果交付失败', event.success ? `${event.itemName || event.itemId} 已进入科技道具栏` : `${event.itemName || event.itemId} 未能交付 · 科技道具栏已满`, event.success ? 'success' : 'danger');
+      toast(event.success ? event.itemIcon || '💡' : '⚠️', event.success ? '研发成果已交付' : '研发成果交付失败', event.success ? `${event.itemName || event.itemId} 已进入科技道具栏` : `${event.itemName || event.itemId} 未能交付 · 该道具已达持有上限`, event.success ? 'success' : 'danger');
       break;
     case 'MECHANISM_TRIGGERED':
       toast(event.routeIcon || '⚙️', `路网重构 · ${event.routeName || '路线方案'}`, `${event.branchCount || 0} 处岔路已同步 · 覆盖 ${event.nodeCount || 0} 个节点`, 'accent');
@@ -205,7 +196,7 @@ export function describePresentationEvent(event, state) {
       toast('🏆', `委托完成 · ${event.title}`, `获得 ${money(event.reward?.cash)} 与 ${event.reward?.cardPoints || 0} PTS`, 'success');
       break;
     case 'QUEST_FAILED':
-      toast('⌛', `委托到期 · ${event.title}`, `扣除 ${event.penaltyPoints || 0} PTS`, 'danger');
+      toast('⌛', `委托到期 · ${event.title}`, '本次委托奖励作废', 'danger');
       break;
     case 'MAGIC_CAST':
       toast('🔮', `魔法发动 · ${event.effectLabel || event.effectId || event.magicId || '命运改写'}`, event.targetNames?.length ? `${event.targetNames.join('、')} · ${event.outcome || '效果已生效'}` : '命运发生改变', 'accent');
@@ -229,7 +220,7 @@ export function describeImpactEvent(event, state) {
   const impacts = {
     PROPERTY_PURCHASED: { tone: 'success', eyebrow: 'CITY EXPANSION', icon: '🏙️', title: '版图扩张', detail: tile?.name || '新地产入手' },
     PROPERTY_UPGRADED: { tone: 'gold', eyebrow: 'PROPERTY LEVEL UP', icon: '🏗️', title: `建筑升至 LV ${event.level}`, detail: tile?.name || '地产完成升级' },
-    RENT_PAID: { tone: 'danger', eyebrow: 'TOLL SETTLEMENT', icon: '💸', title: event.chainSize>1 ? `连片收租 ×${event.chainSize}` : '租金交锋', detail: `${current?.name || '玩家'} 支付 ${money(event.amount)}` },
+    RENT_PAID: { tone: 'danger', eyebrow: 'TOLL SETTLEMENT', icon: '💸', title: event.chainSize>1 ? `路段联收 · ${event.chainSize} 栋` : '租金交锋', detail: `${current?.name || '玩家'} 支付 ${money(event.amount)}` },
     CARD_USED: {
       tone: 'accent', eyebrow: `STRATEGY CARD · ${cardView?.rarity.label || '战术'}`,
       icon: cardView?.icon || '🃏', title: cardView?.name || '策略发动',

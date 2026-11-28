@@ -4,22 +4,22 @@ export const QUEST_DEFINITIONS = Object.freeze({
   CITY_TOUR: Object.freeze({
     id: 'CITY_TOUR', icon: '🚩', title: '环城巡礼', issuer: '城市观光局',
     description: '在期限内经过起点 1 次', target: 1, duration: 4,
-    reward: Object.freeze({ cash: 1800, cardPoints: 30 }), penaltyPoints: 25
+    reward: Object.freeze({ cash: 1800, cardPoints: 30 })
   }),
   PROPERTY_INVESTOR: Object.freeze({
     id: 'PROPERTY_INVESTOR', icon: '🏗️', title: '建设合伙人', issuer: '城市开发署',
     description: '购买或升级地产累计 2 次', target: 2, duration: 5,
-    reward: Object.freeze({ cash: 2200, cardPoints: 50 }), penaltyPoints: 30
+    reward: Object.freeze({ cash: 2200, cardPoints: 50 })
   }),
   CARD_TACTIC: Object.freeze({
     id: 'CARD_TACTIC', icon: '🃏', title: '策略演习', issuer: '卡片公会',
     description: '成功使用任意策略卡 2 次', target: 2, duration: 4,
-    reward: Object.freeze({ cash: 1200, cardPoints: 100 }), penaltyPoints: 25
+    reward: Object.freeze({ cash: 1200, cardPoints: 100 })
   }),
   LANDMARK_ROUTE: Object.freeze({
     id: 'LANDMARK_ROUTE', icon: '🧭', title: '地标巡访', issuer: '商业联合会',
     description: '到访 3 处不同的城市设施', target: 3, duration: 5,
-    reward: Object.freeze({ cash: 1600, cardPoints: 80 }), penaltyPoints: 30
+    reward: Object.freeze({ cash: 1600, cardPoints: 80 })
   })
 });
 
@@ -75,7 +75,6 @@ export function startQuest(state, player, definitionId, source = null) {
     startedRound: state.round,
     expiresRound: state.round + definition.duration,
     reward: { ...definition.reward },
-    penaltyPoints: definition.penaltyPoints,
     uniqueTargets: []
   };
   state.activeQuests.push(quest);
@@ -129,12 +128,10 @@ export function processQuestDeadlines(state) {
   [...(state.activeQuests || [])].forEach(quest => {
     if (state.round <= quest.expiresRound) return;
     const player = state.players.find(item => item.id === quest.playerId);
-    const penalty = Math.min(player?.cardPoints || 0, quest.penaltyPoints || 0);
-    if (player) player.cardPoints -= penalty;
     state.activeQuests = state.activeQuests.filter(item => item.id !== quest.id);
-    recordQuest(state, quest, 'FAILED', { penaltyPoints: penalty });
-    state.addLog?.(`⌛ ${player?.name || '玩家'} 的「${quest.title}」已到期，扣除 ${penalty} PTS。`, 'danger');
-    events.push(questEvent('QUEST_FAILED', quest, { penaltyPoints: penalty }));
+    recordQuest(state, quest, 'FAILED');
+    state.addLog?.(`⌛ ${player?.name || '玩家'} 的「${quest.title}」已到期，本次奖励作废。`, 'danger');
+    events.push(questEvent('QUEST_FAILED', quest));
   });
   return events;
 }

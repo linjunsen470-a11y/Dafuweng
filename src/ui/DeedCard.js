@@ -40,9 +40,9 @@ export function renderDeed(info, occupant) {
     rent.append(element('small', '', deed.rentLabel),
       element('strong', '', deed.rent == null ? '按补给结算' : formatDeedMoney(deed.rent)));
     const chain = element('div', 'deed-chain');
-    chain.append(element('small', '', '街区加成'),
-      element('b', '', deed.multiplier > 1 ? deed.chainLabel + ' ×' + deed.multiplier : deed.chainLabel));
-    if (deed.multiplier > 1) chain.classList.add('active');
+    chain.append(element('small', '', '路段收租'),
+      element('b', '', deed.chainLabel));
+    if (deed.chainSize > 1) chain.classList.add('active');
     stats.append(rent, chain);
     card.append(owner, stats);
     if (deed.price != null) card.append(element('p', 'deed-quote', '当前购价 ' + formatDeedMoney(deed.price)));

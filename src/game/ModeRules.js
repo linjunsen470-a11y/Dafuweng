@@ -1,10 +1,10 @@
-import { CARD_CAPACITY } from './InventoryManager.js';
+import { addCard } from './InventoryManager.js';
 
 export const MODE_PROFILES = {
   STANDARD: { id: 'STANDARD', name: '标准局', icon: '🏙️', summary: '完整财富经营对局', rules: ['40 轮标准赛程', '地产、股票、公司与市场全部开放', '最后存活或总资产最高者获胜'] },
-  QUICK: { id: 'QUICK', name: '快速局', icon: '⚡', summary: '高周转短赛程竞速', rules: ['24 轮决胜', '经过起点收入提高 50%', '购地与建造费用降低 10%', '每 4 轮进行经济结算'] },
+  QUICK: { id: 'QUICK', name: '快速局', icon: '⚡', summary: '高周转短赛程竞速', rules: ['24 轮决胜', '经过起点收入提高 50%', '购地与建造费用降低 10%', '每月 6 日分红开奖，12 日结息'] },
   TEAM: { id: 'TEAM', name: '组队战', icon: '🤝', summary: '2 对 2 协作经营', rules: ['队友地产免租并可协助升级', '经过起点时队友获得 25% 团队分红', '按队伍总资产和存活情况决胜'] },
-  CHALLENGE: { id: 'CHALLENGE', name: '领主挑战', icon: '👑', summary: '三名挑战者对抗强化领主', rules: ['领主拥有强化资金与卡片', '领主经过起点额外获得 25%', '每个经济周期领主获得增援', '击败领主或比较双方总资产'] },
+  CHALLENGE: { id: 'CHALLENGE', name: '领主挑战', icon: '👑', summary: '三名挑战者对抗强化领主', rules: ['领主拥有强化资金与卡片', '领主经过起点额外获得 25%', '每 5 轮领主获得增援', '击败领主或比较双方总资产'] },
   HEAT: { id: 'HEAT', name: '热斗模式', icon: '🔥', summary: '攻击卡主导的淘汰赛', rules: ['地产格改为攻击补给', '飞弹、核弹和地雷造成现金伤害', '禁止存款且起点收入减半', '淘汰对手或在 30 轮时资产领先'] }
 };
 
@@ -32,12 +32,12 @@ export function applyModeCycleEffects(state) {
   if (state.gameMode === 'CHALLENGE') {
     const lord = state.players.find(player => player.isLord && !player.isBankrupt);
     if (lord) {
-      const cash = 1500 + state.economicCycle.period * 250;
+      const cycle = Math.max(1, Math.floor(state.round / getModeCycleRounds(state.gameMode)));
+      const cash = 1500 + cycle * 250;
       lord.cash += cash;
       lord.cardPoints += 40;
       const cardId = state.rng.pick(['MISSILE', 'MINE', 'OBSTACLE', 'RENT_SHIELD']);
-      const grantedCard = lord.cards.length < CARD_CAPACITY;
-      if (grantedCard) lord.cards.push(cardId);
+      const grantedCard = addCard(lord, cardId);
       events.push({ type: 'LORD_REINFORCED', playerId: lord.id, cash, cardPoints: 40, cardId: grantedCard ? cardId : null });
       state.addLog(`👑 领主增援抵达：${lord.name} 获得 $${cash.toLocaleString()}、40 点券${grantedCard ? `与 ${cardId}` : ''}。`, 'danger');
     }

@@ -1,13 +1,14 @@
-export const BANK_INTEREST_RATE = 0.05;
+import { BANK_INTEREST_RATE, DAYS_PER_MONTH, calendarDate, daysUntil, isRestDay } from './CalendarRules.js';
+import { getChairmanLoanBacking } from './CompanyRules.js';
+export { BANK_INTEREST_RATE };
 export const BANK_SAFE_CASH = 6000;
 export const BANK_LOAN_CAP = 10000;
 
 export function getBankCycleInfo(state) {
-  const cycle = Math.max(1, Number(state.economicCycle?.roundsPerPeriod) || 5);
   return {
-    cycle,
-    roundsUntilSettlement: (cycle - (state.round % cycle)) % cycle,
-    period: Number(state.economicCycle?.period) || 1
+    cycle: DAYS_PER_MONTH,
+    daysUntilSettlement: daysUntil(state, DAYS_PER_MONTH),
+    period: calendarDate(state).month
   };
 }
 
@@ -16,7 +17,9 @@ export function getBankTransferPreview(state, player, direction, amount) {
   const cash = Math.max(0, Math.floor(Number(player.cash) || 0));
   const deposit = Math.max(0, Math.floor(Number(player.deposit) || 0));
   const loan = Math.max(0, Math.floor(Number(player.loan) || 0));
-  const loanAvailable = Math.max(0, BANK_LOAN_CAP - loan);
+  const backing = getChairmanLoanBacking(state, player);
+  const loanCap = Math.min(BANK_LOAN_CAP, backing ?? BANK_LOAN_CAP);
+  const loanAvailable = Math.max(0, loanCap - loan);
 
   const sourceBalance = normalizedDirection === 'DEPOSIT' ? cash
     : normalizedDirection === 'WITHDRAW' ? deposit
@@ -25,11 +28,12 @@ export function getBankTransferPreview(state, player, direction, amount) {
 
   const value = Math.max(0, Math.floor(Number(amount) || 0));
   let reason = '';
-  if (!value) reason = '请输入大于零的金额';
+  if (isRestDay(state)) reason = '休息日银行停业';
+  else if (!value) reason = '请输入大于零的金额';
   else if (value > sourceBalance) {
     reason = normalizedDirection === 'DEPOSIT' ? '现金不足'
       : normalizedDirection === 'WITHDRAW' ? '存款不足'
-        : normalizedDirection === 'LOAN' ? '已达最高贷款额度'
+        : normalizedDirection === 'LOAN' ? (backing !== null && backing < BANK_LOAN_CAP ? '其他在局玩家的存款不足以覆盖董事长贷款' : '已达最高贷款额度')
           : loan <= 0 ? '当前没有待还贷款' : '现金不足以偿还';
   }
   const effective = Math.min(value, sourceBalance);
@@ -61,7 +65,8 @@ export function getBankTransferPreview(state, player, direction, amount) {
     cash,
     deposit,
     loan,
-    loanCap: BANK_LOAN_CAP,
+    loanCap,
+    backing,
     loanAvailable,
     cashAfter,
     depositAfter,
@@ -77,6 +82,7 @@ export function getBankTransferPreview(state, player, direction, amount) {
 }
 
 export function chooseAIBankTransfer(state, player) {
+  if (isRestDay(state)) return null;
   const reserve = player.aiStrategy === 'ECONOMY' ? 5000 : player.aiStrategy === 'AGGRESSIVE' ? 8500 : BANK_SAFE_CASH;
   const cash = Math.max(0, Number(player.cash) || 0);
   const deposit = Math.max(0, Number(player.deposit) || 0);

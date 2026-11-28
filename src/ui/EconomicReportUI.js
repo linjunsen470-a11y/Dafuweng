@@ -35,7 +35,7 @@ export class EconomicReportUI {
     overlay.innerHTML = `
       <section class="economic-report" role="dialog" aria-modal="true" aria-labelledby="economic-report-title">
         <header class="economic-report-header">
-          <div><span>富翁帝国 · 第 ${report.period} 期结账</span><h2 id="economic-report-title">🧾 城市经济周期财报</h2><p>第 ${report.round} 轮结算 · 物价指数 ${Number(report.priceIndex || 1).toFixed(1)}x</p></div>
+          <div><span>富翁帝国 · 第 ${report.period} 期结账</span><h2 id="economic-report-title">🧾 城市经济周期财报</h2><p>${report.date ? `${report.month} 月 ${report.date} 日` : `第 ${report.round} 轮`}结算 · 物价指数 ${Number(report.priceIndex || 1)}x</p></div>
           <button type="button" class="close-modal economic-report-close" aria-label="关闭周期财报">×</button>
         </header>
         <div class="economic-report-body">
@@ -69,6 +69,8 @@ export class EconomicReportUI {
       </section>
     `;
 
+    if (!report.lottery) overlay.querySelector('.economic-lottery-panel').remove();
+    if (!report.companies.length) overlay.querySelector('.economic-company-panel').remove();
     const playerList = overlay.querySelector('.economic-player-list');
     report.players.forEach((player, index) => {
       const row = document.createElement('article');

@@ -21,12 +21,12 @@ describe('land investment decision model', () => {
     const model = createLandDecisionModel({ tileData: tile, player, state, action: 'BUY', quote });
     expect(quote).toBe(Math.round(tile.price * 0.85));
     expect(model).toMatchObject({ cost: quote, affordable: true, cash: 20000, cashAfter: 20000 - quote, currentLevel: 0, targetLevel: 0 });
-    expect(model.rentGrowth).toHaveLength(6);
-    expect(model.rentGrowth[5].value).toBeGreaterThan(model.rentGrowth[4].value);
+    expect(model.rentGrowth).toHaveLength(7);
+    expect(model.rentGrowth[6].value).toBeGreaterThan(model.rentGrowth[5].value);
     expect(model.paybackPasses).toBeGreaterThan(0);
   });
 
-  it('previews a completed district and its doubled base rent', () => {
+  it('previews a completed district without adding vacant lots to rent', () => {
     const { state, engine, player } = createGame();
     const tile = state.mapDefinition.tiles.find(item => isPropertyTile(item) && item.group);
     const district = state.mapDefinition.tiles.filter(item => isPropertyTile(item) && item.group === tile.group);
@@ -36,7 +36,7 @@ describe('land investment decision model', () => {
       quote: engine.getPropertyActionCost(player, tile.id, 'BUY')
     });
     expect(model).toMatchObject({ districtOwned: district.length, districtTotal: district.length, completesDistrict: true });
-    expect(model.currentToll).toBe((tile.tolls[0] || 0) * Math.max(2,district.length));
+    expect(model.currentToll).toBe(tile.tolls[0]);
   });
 
   it('marks unaffordable investments without producing negative remaining cash', () => {

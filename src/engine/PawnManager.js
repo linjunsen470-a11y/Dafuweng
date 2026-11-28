@@ -1,3 +1,5 @@
+import { animatePawnStep, idlePawnFacing } from './PawnStepMotion.js';
+import { quietMotion } from './EffectTimeline.js';
 import {createSpirit,releaseSpirit,animateSpirits,spiritColor} from './BoardSpirits.js';
 import {attachSkinnedPawn,animateSkin,detachSkin,reactSkin} from './SkinnedPawn.js';
 import {syncBoardRide,poseBoardRide,updateRideDust} from './BoardRides.js';
@@ -11,8 +13,8 @@ export class PawnManager {
     this.scene3D = scene3D;
     this.boardBuilder = boardBuilder;
     this.pawns = [];
+    this.motionQuery = globalThis.window?.matchMedia?.('(prefers-reduced-motion: reduce)');
     this.godAuraMeshes = new Map();
-    this.boardGodMeshes = new Map();
   }
 
   createPlayerPawns(playerConfigs) {
@@ -84,13 +86,14 @@ export class PawnManager {
     this.scene3D.addUpdatable({
       update: () => {
         this.layoutHarborPawns();
-        const time = performance.now() * 0.003;
-        const reduced = document.documentElement.classList.contains('skip-ai-motion') || document.documentElement.classList.contains('reduce-motion') || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        const now = performance.now();
+        const time = now * 0.003;
+        const reduced = quietMotion(this.motionQuery);
         animateSpirits(this,time,reduced);
         this.pawns.forEach((pawn, idx) => {
           animateSkin(pawn,reduced);
           if (pawn.ride) {
-            const facing = pawn.mesh.userData.isMoving ? pawn.characterMesh.rotation.y : this.harborFacing || 0;
+            const facing = pawn.mesh.userData.isMoving ? pawn.characterMesh.rotation.y : idlePawnFacing(pawn.mesh, this.harborFacing || 0, now, reduced);
             poseBoardRide(pawn,facing,pawn.characterMesh.scale.x);
             const distance = pawn.lastRidePosition?.distanceTo(pawn.mesh.position) || 0;
             updateRideDust(pawn,distance,reduced);
@@ -102,7 +105,7 @@ export class PawnManager {
             if (!pawn.mesh.userData.isMoving) {
               poseCityCharacter(pawn.characterMesh,0,true);
               pawn.characterMesh.position.y = reduced ? 0 : Math.sin(time + idx) * .012;
-              pawn.characterMesh.rotation.y = this.harborFacing || 0;
+              pawn.characterMesh.rotation.y = idlePawnFacing(pawn.mesh, this.harborFacing || 0, now, reduced);
             }
             pawn.ring.material.opacity = reduced ? .85 : .8 + Math.sin(time + idx) * .1;
             return;
@@ -125,7 +128,7 @@ export class PawnManager {
   }
 
   reactToEvent(event) {
-    if(['GOD_TURN_EFFECT','BOARD_GOD_COLLECTED','GOD_ATTACHED','GOD_TRANSFERRED'].includes(event.type)){
+    if(['GOD_TRANSFORMED','STATUS_APPLIED'].includes(event.type)){
       const pawn=this.pawns[event.playerId ?? event.toPlayerId];
       if(pawn && !document.documentElement.classList.contains('reduce-motion'))
         this.scene3D.createSparkles(pawn.mesh.position,spiritColor(event.godType ?? event.status),12);
@@ -147,11 +150,9 @@ export class PawnManager {
       if (pawn.characterMesh?.cityRig) disposeCityCharacter(pawn.characterMesh);
       this.scene3D.scene.remove(pawn.mesh);
     });
-    this.boardGodMeshes.forEach(releaseSpirit);
     this.godAuraMeshes.forEach(releaseSpirit);
     this.pawns = [];
     this.godAuraMeshes.clear();
-    this.boardGodMeshes.clear();
   }
 
   createCharacterStandee(profile, onReady) {
@@ -546,57 +547,8 @@ export class PawnManager {
     }
   }
 
-  animateHop(mesh, targetPos) {
-    const cityModel = mesh.children.find(child => child.cityRig);
-    const reduced = document.documentElement.classList.contains('skip-ai-motion') || document.documentElement.classList.contains('reduce-motion') || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (cityModel) cityModel.rotation.y = Math.atan2(targetPos.x-mesh.position.x,targetPos.z-mesh.position.z);
-    mesh.userData.isMoving = true;
-    return new Promise((resolve) => {
-      const startPos = mesh.position.clone();
-      const duration = this.animateHopDuration || 220; // ms
-      const startTime = performance.now();
-      let completed = false;
-      const finish = () => {
-        if (completed) return;
-        completed = true;
-        mesh.userData.isMoving = false;
-        mesh.position.copy(targetPos);
-        mesh.rotation.z = 0;
-        mesh.scale.set(1, 1, 1);
-        if (cityModel) poseCityCharacter(cityModel,0,true);
-        resolve();
-      };
-      const watchdog = setTimeout(finish, duration + 1200);
-
-      const update = () => {
-        if (completed) return;
-        const elapsed = performance.now() - startTime;
-        const progress = Math.min(elapsed / duration, 1.0);
-
-        mesh.position.x = THREE.MathUtils.lerp(startPos.x, targetPos.x, progress);
-        mesh.position.z = THREE.MathUtils.lerp(startPos.z, targetPos.z, progress);
-
-        if (cityModel) {
-          mesh.position.y = THREE.MathUtils.lerp(startPos.y,targetPos.y,progress);
-          poseCityCharacter(cityModel,progress,reduced);
-        } else {
-        const jumpHeight = 1.3;
-        mesh.position.y = startPos.y + Math.sin(progress * Math.PI) * jumpHeight;
-        mesh.rotation.z = Math.sin(progress * Math.PI * 2) * 0.08;
-        const squash = Math.sin(progress * Math.PI);
-        mesh.scale.set(1 + squash * 0.06, 1 - squash * 0.05, 1 + squash * 0.06);
-        }
-
-        if (progress < 1.0) {
-          requestAnimationFrame(update);
-        } else {
-          clearTimeout(watchdog);
-          finish();
-        }
-      };
-
-      update();
-    });
+  animateHop(mesh, targetPos, duration = 220) {
+    return animatePawnStep(mesh, targetPos, duration, this.motionQuery);
   }
 
   async animatePlayerStep(playerIndex, tileId, duration = 220) {
@@ -605,16 +557,12 @@ export class PawnManager {
     if (!pawn || !tilePosition) return;
     pawn.currentTile = tileId;
     const target = tilePosition.clone().add(this.getPawnOffset(playerIndex));
-    if (duration === 0) { pawn.mesh.position.copy(target); return; }
-    const reducedMotion = document.documentElement.classList.contains('reduce-motion')
-      || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const color = pawn.ring?.material?.color?.getHex?.() ?? 0xffd166;
-    const previousFootfall=reducedMotion?null:pawn.mesh.position.clone();
-    const original = this.animateHopDuration;
-    this.animateHopDuration = duration;
-    await this.animateHop(pawn.mesh, target);
-    this.animateHopDuration = original;
-    if (previousFootfall) this.scene3D.createMovementTrail?.(previousFootfall,target,color,Boolean(pawn.ride));
+    const trailStart = duration > 0 && !quietMotion(this.motionQuery) ? pawn.mesh.position.clone() : null;
+    await this.animateHop(pawn.mesh, target, duration);
+    if (trailStart && !quietMotion(this.motionQuery)) {
+      const color = pawn.ring?.material?.color?.getHex?.() ?? 0xffd166;
+      this.scene3D.createMovementTrail?.(trailStart, target, color, Boolean(pawn.ride));
+    }
   }
 
   getPawnMesh(playerIndex) {
@@ -641,30 +589,6 @@ export class PawnManager {
       this.updateGodAura(player.id, player.godType);
       if (player.isBankrupt) this.setBankrupt(player.id);
     });
-    this.syncBoardGods(gameState.boardGods || []);
-  }
-
-  syncBoardGods(boardGods) {
-    const activeIds = new Set(boardGods.map(god => god.id));
-    this.boardGodMeshes.forEach((mesh, id) => {
-      if (!activeIds.has(id)) {
-        releaseSpirit(mesh);
-        this.boardGodMeshes.delete(id);
-      }
-    });
-    boardGods.forEach((god,index)=>{
-      const point=this.boardBuilder.tilePositions[god.tileId];
-      if(!point)return;
-      let group=this.boardGodMeshes.get(god.id);
-      if(!group || group.userData.type!==god.type){
-        if(group)releaseSpirit(group);
-        group=createSpirit(god.type,index*1.7);
-        group.position.copy(point);
-        this.scene3D.scene.add(group);
-        this.boardGodMeshes.set(god.id,group);
-      }
-      group.userData.tilePosition=point;
-    });
   }
 
   updateGodAura(playerIndex,godType) {
@@ -674,7 +598,7 @@ export class PawnManager {
     if(old && old.userData.type===godType)return;
     if(old){releaseSpirit(old);this.godAuraMeshes.delete(playerIndex);}
     if(!godType)return;
-    const group=createSpirit(godType,playerIndex*.74,true);
+    const group=createSpirit(godType,playerIndex*.74);
     group.scale.setScalar(.74);
     group.position.set(.86,1.75,-.26);
     pawn.mesh.add(group);

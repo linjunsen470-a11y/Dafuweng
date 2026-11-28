@@ -122,11 +122,14 @@ export function createCityCharacter(profile){
 }
 export function poseCityCharacter(model,progress=0,reduced=false){
  const rig=model.cityRig;if(!rig)return;
- const stride=reduced?0:Math.sin(progress*Math.PI*2)*.55;
+ const weight=reduced?0:Math.sin(progress*Math.PI*2);
+ const stride=weight*.55;
  rig.legs.forEach((leg,i)=>{leg.rotation.x=(i?-1:1)*stride;});
  rig.arms.forEach((arm,i)=>{arm.rotation.x=(i?1:-1)*stride*.8;});
  rig.torso.rotation.z=stride*.035;
- model.position.y=reduced?0:Math.sin(progress*Math.PI)*.035;
+ // Two footfalls per stride, with the body shifting over the planted foot.
+ model.rotation.z=-weight*.042;
+ model.position.y=weight*weight*.04;
 }
 export function disposeCityCharacter(model){
  const geometries=new Set(),materials=new Set();model.traverse(o=>{if(o.geometry)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material])if(m)materials.add(m);});geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());

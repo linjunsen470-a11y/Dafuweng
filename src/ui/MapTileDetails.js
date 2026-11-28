@@ -1,5 +1,6 @@
 import { COLOR_GROUPS, isPropertyTile } from '../game/BoardData.js';
 import { BUILDINGS } from '../game/ContentRegistry.js';
+import { getCompanyVisitQuote } from '../game/CompanyRules.js';
 import { propertyLimit } from '../game/GameRules.js';
 import { rentAbility } from './CharacterAbilityFeedback.js';
 import { cityPortrait } from './CityPortrait.js';
@@ -21,7 +22,7 @@ function describeProperty(state, engine, tile, visitor, property, owner) {
     portrait: cityImage || owner?.avatarAtlas || owner?.avatarImg,
     atlasPosition: !cityImage && owner?.avatarAtlas ? owner.avatarPosition || '0% 0%' : null,
     rent: null, rentLabel: '当前租金', next: null, price: null,
-    chainLabel: '无连片加成', multiplier: 1
+    chainLabel: '单独计费', chainSize: 1
   };
   const lines = [owner ? `${owner.name} · LV ${level}` : '无主地产'];
   const notes = [];
@@ -50,12 +51,10 @@ function describeProperty(state, engine, tile, visitor, property, owner) {
     if (level < propertyLimit(type, state.mapId)) deed.next = quote(level + 1);
     lines.push(`当前租金牌价 ${formatDeedMoney(deed.rent)}（非最终实收）`);
 
-    const size = manager.streetChain(tile.id).size;
-    const monopoly = manager.checkGroupMonopoly(owner.id, tile.group);
-    deed.multiplier = Math.max(size, monopoly ? 2 : 1);
-    if (size > 1 || monopoly) {
-      deed.chainLabel = [size > 1 && `${size} 块连片`, monopoly && '同色垄断'].filter(Boolean).join(' · ');
-      lines.push(`${deed.chainLabel} · 租金 ×${deed.multiplier}`);
+    deed.chainSize = manager.streetChain(tile.id).size;
+    if (deed.chainSize > 1) {
+      deed.chainLabel = `${deed.chainSize} 栋合计`;
+      lines.push(`路段联收 · ${deed.chainLabel}`);
     }
 
     if (type === 'CHAIN_STORE') {
@@ -76,9 +75,19 @@ export function describeMapTile(state, engine, id) {
   if (!tile || !visitor) return null;
   const property = state.propertyManager.getProperty(id);
   const owner = state.players.find(p => p.id === property?.owner);
-  const info = isPropertyTile(tile)
-    ? describeProperty(state, engine, tile, visitor, property, owner)
-    : { lines: [tile.desc || tile.name], notes: [tile.desc || tile.name] };
+  let info;
+  const company = tile.companyId && state.companyManager.get(tile.companyId);
+  if (company) {
+    const quote = getCompanyVisitQuote(state, company, visitor);
+    const chair = state.players.find(player => player.id === company.chairmanId);
+    const lines = [company.name + ' · ' + quote.service, '董事长 · ' + (chair?.name || '暂无'),
+      quote.exempt ? '董事长到访免付' : '预计服务费 ' + formatDeedMoney(quote.fee), quote.basis];
+    info = { lines, notes: lines };
+  } else if (isPropertyTile(tile)) {
+    info = describeProperty(state, engine, tile, visitor, property, owner);
+  } else {
+    info = { lines: [tile.desc || tile.name], notes: [tile.desc || tile.name] };
+  }
 
   const road = state.roadEntities?.find(e => e.tileId === id && e.data?.attachedPlayerId == null);
   const hazards = [];
@@ -88,6 +97,11 @@ export function describeMapTile(state, engine, id) {
     const remaining = Number.isFinite(road.expiresRound) ? ` · 剩余 ${Math.max(0, road.expiresRound - state.round)} 轮` : '';
     hazards.push('⏱️ 定时炸弹：进入会附身' + remaining);
   }
+  if (road?.type === 'GIFT_BOX') hazards.push('🎁 道具包裹 · 经过时随机补给一种仍有空位的道具');
+  if (road?.type === 'COUPON_CHEST') hazards.push('🎟️ 点券箱 · 经过可领取商店点券');
+  if (road?.type === 'DOG') hazards.push(visitor.vehicle === 'WALK'
+    ? '🐕 流浪机械犬 · 步行经过会被截停，有住院风险'
+    : '🐕 流浪机械犬 · 你有载具，可以直接驶过');
   const links = state.mapRuntime.getNextOptions(id, visitor.direction || 1)
     .map(next => ({ id: next, name: state.getTile(next)?.name || `${next}号格` }));
   return {

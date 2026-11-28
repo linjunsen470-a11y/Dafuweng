@@ -60,7 +60,7 @@ export class DebtUI {
           <section class="debt-workspace">
             <div class="debt-assets-title"><div><span class="debt-kicker">可用变现清单</span><h3>可变现资产</h3></div><strong class="debt-liquid-total"></strong></div>
             <div class="debt-asset-grid"></div>
-            <div class="debt-strategy-note"><strong>自动处置顺序</strong><span>存款 → 低收益股票 → 低租金建筑 → 空地抵押；达到欠款金额后立即停止。</span></div>
+            <div class="debt-strategy-note"><strong>自动处置顺序</strong><span>存款 → ${portfolio.marketClosed ? '' : '低收益股票 → '}低租金建筑 → 空地抵押，达到欠款金额后立即停止。</span></div>
             <div class="debt-actions-title"><strong>选择本次处理方式</strong><span>你可以分步处置，界面会实时重新计算缺口</span></div>
             <div class="debt-actions"></div>
           </section>
@@ -96,7 +96,7 @@ export class DebtUI {
     [
       { icon: '💵', label: '现金', value: portfolio.cash, detail: '立即可用' },
       { icon: '🏦', label: '银行存款', value: portfolio.deposit, detail: portfolio.deposit ? '可按缺口提取' : '无余额' },
-      { icon: '📈', label: '股票持仓', value: portfolio.stockValue, detail: `${portfolio.stocks.length} 支股票` },
+      { icon: '📈', label: '可变现股票', value: portfolio.stockValue, detail: portfolio.marketClosed ? '今日休市，持股无法变现' : `${portfolio.stocks.length} 支股票` },
       { icon: '🏘️', label: '地产权益', value: portfolio.propertyValue, detail: `${portfolio.properties.length} 处资产` }
     ].forEach(asset => {
       const card = document.createElement('div');
@@ -126,7 +126,7 @@ export class DebtUI {
     }
     if (action.type === 'SELL_BUILDING') {
       const property = portfolio.properties.find(item => item.tileId === action.tileId);
-      const value = property?.level ? Math.round(property.buildingValue / property.level) : 0;
+      const value = property?.topFloorValue ?? 0;
       return { icon: '🏗️', title: `出售 ${property?.name || state.getTile(action.tileId)?.name} 一层建筑`, detail: `当前 LV ${property?.level || 0}，地产产权保留`, value: `+${money(value)}`, tone: 'asset' };
     }
     if (action.type === 'MORTGAGE_PROPERTY') {

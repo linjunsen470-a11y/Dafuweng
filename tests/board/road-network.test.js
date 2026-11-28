@@ -3,19 +3,11 @@ import { expect, it, vi } from 'vitest';
 import { BoardBuilder } from '../../src/engine/BoardBuilder.js';
 import { createRoadNetwork } from '../../src/engine/RoadNetwork.js';
 import { harborForkDirections } from '../../src/engine/HarborBoardStyle.js';
-import { CITY_LOOP_MAP } from '../../src/game/MapData.js';
+import { CITY_LOOP_MAP, MAP_DEFINITIONS } from '../../src/game/MapData.js';
 import { GRAND_BAY_MAP } from '../../src/game/GrandMapData.js';
 import { getTileVisualSpec } from '../../src/game/BoardVisualRules.js';
 import { pickBoardTarget } from '../../src/ui/BoardTarget.js';
-
-vi.mock('../../src/engine/BoardSurfaceArt.js', async original => ({
-  ...await original(),
-  surfaceTexture() {
-    const texture = new THREE.CanvasTexture({});
-    texture.userData.sharedBoardTexture = true;
-    return texture;
-  }
-}));
+import { streetPavingTexture } from '../../src/engine/StreetPaving.js';
 
 function roadEdges(map) {
   const seen = new Set();
@@ -37,8 +29,8 @@ it.each([CITY_LOOP_MAP, GRAND_BAY_MAP])('batches the opaque road layers of $id a
   road.updateMatrixWorld();
   const count = roadEdges(map).length;
   const surfaces = map === CITY_LOOP_MAP
-    ? [['road-surface', 4], ['road-shoulder', null], ['road-pavement', 4.6]]
-    : [['road-surface', 4], ['road-shoulder', null]];
+    ? [['road-surface', 4], ['road-shoulder', 4], ['road-pavement', 4.6]]
+    : [['road-surface', 4], ['road-shoulder', 4]];
   for (const [name, span] of surfaces) {
     const meshes = road.children.filter(mesh => mesh.name.startsWith(name));
     expect(meshes.length).toBeGreaterThan(1); // Distant areas still cull independently.
@@ -121,4 +113,36 @@ it('releases merged vertex/index buffers and materials on map clear, retaining s
   expect(live.size).toBe(0);
   expect(retained.size).toBeGreaterThan(0);
   expect(releasedTextures).not.toHaveBeenCalled();
+});
+
+it('binds a distinct paving pattern to the live street surface on all five maps', () => {
+  const arrangements = new Set();
+  for (const map of MAP_DEFINITIONS) {
+    const road = createRoadNetwork(map);
+    const surface = road.getObjectByName('road-surface').material.map;
+    const curb = road.getObjectByName('road-shoulder').material.map;
+    expect(surface).toBe(streetPavingTexture(map.id, 'road'));
+    expect(curb).toBe(streetPavingTexture(map.id, 'curb'));
+    expect(curb).not.toBe(surface);
+    if (map.id !== 'grand-bay') {
+      expect(road.getObjectByName('road-pavement').material.map).toBe(streetPavingTexture(map.id, 'pave'));
+    }
+    expect(surface).toMatchObject({
+      generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter,
+      wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, colorSpace: THREE.SRGBColorSpace,
+      image: { width: 128, height: 128 }, userData: { sharedBoardTexture: true }
+    });
+    // Compare the layout of texels after removing the palette. A single recolored street would fail.
+    const palette = new Map();
+    let pattern = '';
+    const { data } = surface.image;
+    for (let i = 0; i < data.length; i += 4) {
+      const rgb = data[i] * 65536 + data[i + 1] * 256 + data[i + 2];
+      if (!palette.has(rgb)) palette.set(rgb, String.fromCharCode(65 + palette.size));
+      pattern += palette.get(rgb);
+    }
+    expect(palette.size).toBeGreaterThanOrEqual(5);
+    arrangements.add(pattern);
+  }
+  expect(arrangements.size).toBe(MAP_DEFINITIONS.length);
 });

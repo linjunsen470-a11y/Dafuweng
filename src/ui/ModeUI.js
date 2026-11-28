@@ -32,6 +32,6 @@ export class ModeUI {
         <div class="mode-standing-list">${overview.standings.map((entry, index) => `<article class="mode-standing-row ${index === 0 ? 'leader' : ''}">
           <b>${index + 1}</b><div><strong>${escapeHTML(entry.name)}</strong><small>${escapeHTML(entry.members.join('、'))} · ${entry.active} 名存活</small>
             <div class="mode-asset-progress"><i style="width:${Math.round(entry.assets / maxAssets * 100)}%"></i></div></div><span>$${entry.assets.toLocaleString()}</span></article>`).join('')}</div></section>
-      <footer class="mode-cycle-note">经济周期：每 ${this.state.economicCycle.roundsPerPeriod} 轮结算 · 下一次结算还剩 ${this.state.economicCycle.roundsPerPeriod - ((this.state.round - 1) % this.state.economicCycle.roundsPerPeriod)} 轮</footer>`;
+      <footer class="mode-cycle-note">每人行动结束推进一天 · 从开局起每逢第 5 天休市 · 6 日分红开奖 · 12 日存款结息</footer>`;
   }
 }

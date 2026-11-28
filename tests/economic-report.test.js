@@ -50,16 +50,17 @@ describe('economic cycle report', () => {
       { name: '小满', profileIndex: 0, isAI: false },
       { name: '阿土伯', profileIndex: 1, isAI: true }
     ], 20000, { initialDeposit: 5000 });
-    state.round = state.economicCycle.roundsPerPeriod;
+    state.calendar.day = 6;
     state.lottery.tickets.push({ playerId: 0, number: 1 });
-    state.onRoundEnd();
+    state.nextTurn();
     const event = state.pendingDomainEvents.find(entry => entry.type === 'ECONOMIC_CYCLE_ENDED');
     expect(event?.report).toBe(state.economicCycle.lastReport);
     expect(event?.report.players).toHaveLength(2);
     expect(event?.report.companies).toHaveLength(6);
     expect(event?.report.stocks).toHaveLength(6);
     expect(event?.report.lottery.number).toBeGreaterThanOrEqual(1);
-    expect(event?.report.totals.interest).toBe(500);
+    expect(event?.report.totals.interest).toBe(0);
+    expect(event?.report).toMatchObject({ month: 1, date: 6 });
   });
 
   it('preserves the last report through snapshot restore', () => {
@@ -68,8 +69,8 @@ describe('economic cycle report', () => {
       { name: '小满', profileIndex: 0, isAI: false },
       { name: '阿土伯', profileIndex: 1, isAI: true }
     ], 20000, { initialDeposit: 5000 });
-    state.round = state.economicCycle.roundsPerPeriod;
-    state.onRoundEnd();
+    state.calendar.day = 6;
+    state.nextTurn();
     const restored = new GameState({ seed: 1 });
     restored.restoreSnapshot(state.createSnapshot());
     expect(restored.economicCycle.lastReport).toEqual(state.economicCycle.lastReport);

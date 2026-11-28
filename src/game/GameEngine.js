@@ -1,25 +1,27 @@
+import { isRestDay } from './CalendarRules.js';
+import { quotePropertyAction, quoteRentPayment } from './PropertyRules.js';
 import { CardRules } from './CardRules.js';
 import { SaveManager } from './SaveManager.js';
 import { TileType, isPropertyTile } from './BoardData.js';
 import { cardManager } from './CardManager.js';
-import { propertyLimit } from './GameRules.js';
+import { buildingValue, constructionCost, propertyLimit, vehicleDiceCount } from './GameRules.js';
 import { validateCommand } from './CommandPolicy.js';
-import { BUILDINGS, COMPANIES, ITEMS, MAGIC_CONDITIONS, MAGIC_EFFECTS, MINIGAMES } from './ContentRegistry.js';
-import { CARD_CAPACITY, ITEM_CAPACITY } from './InventoryManager.js';
+import { BUILDINGS, ITEMS, MAGIC_CONDITIONS, MAGIC_EFFECTS, MINIGAMES } from './ContentRegistry.js';
+import { addCard, CARD_CAPACITY, itemsWithSpace } from './InventoryManager.js';
 import { clampMinigameScore, getMinigamePerformance } from './MinigameRules.js';
 import { getLotteryOffer, getLotteryPurchasePreview } from './LotteryRules.js';
 import { getBankTransferPreview } from './BankRules.js';
 import { getResearchProjectPreview } from './ResearchRules.js';
 import { getMechanismRoutePlans } from './MechanismRules.js';
 import { createAuctionState, getMinimumAuctionBid, normalizeAuctionState } from './AuctionRules.js';
-import { estimateStockSaleRevenue, getSuggestedStockShares } from './DebtRules.js';
-import { MARKET_MAX_RATE, MARKET_MIN_RATE, MARKET_OFFER_DURATION, MARKET_OFFER_LIMIT, canReceiveMarketAsset, getMarketAsset, normalizeMarketOffer, recordMarketHistory, validateMarketOffer } from './MarketRules.js';
-import { companyVisitFee, hasChairmanPerk } from './CompanyRules.js';
-import { getModePropertyCostMultiplier, getModeStartBonus } from './ModeRules.js';
+import { estimateStockSaleRevenue, getLiquidatableLots, getSuggestedStockShares } from './DebtRules.js';
+import { MARKET_MAX_RATE, MARKET_MIN_RATE, MARKET_OFFER_DURATION, MARKET_OFFER_LIMIT, getMarketAsset, normalizeMarketOffer, recordMarketHistory, validateMarketOffer } from './MarketRules.js';
+import { getCompanyVisitQuote, hasChairmanPerk } from './CompanyRules.js';
+import { getModeStartBonus } from './ModeRules.js';
 import { getCardShopOffer, isOfferedAtShop } from './ShopRules.js';
 import { applyCommercialFacilityVisit } from './CommercialFacilityRules.js';
 import { advanceQuestsForEvent, startQuest } from './QuestRules.js';
-import { attachGod } from './GodRules.js';
+import { attachGod, detachGod, restorePossession, spiritRollSteps, applyPassingSpirit } from './GodRules.js';
 import { recordMatchCommand, recordMatchEvents } from './MatchStatistics.js';
 import { getMagicPreview, getMagicTargets } from './MagicRules.js';
 
@@ -107,10 +109,9 @@ export class GameEngine {
       for (const [stockId, holding] of Object.entries(player.stocks || {})) {
         const stock = this.state.stockMarket.stocks.find(item => item.id === stockId);
         const shares = getSuggestedStockShares(player, stock, holding, gap);
-        if (shares > 0) actions.push({ type: 'SELL_STOCK', enabled: true, stockId, shares, estimatedRevenue: estimateStockSaleRevenue(player, stock, shares) });
+        if (!isRestDay(this.state) && shares > 0) actions.push({ type: 'SELL_STOCK', enabled: true, stockId, shares, estimatedRevenue: estimateStockSaleRevenue(player, stock, shares) });
       }
-      for (const [tileId, property] of this.state.propertyManager.properties) {
-        if (property.owner !== player.id) continue;
+      for (const [tileId, property] of getLiquidatableLots(this.state, player.id)) {
         if (property.level > 0) actions.push({ type: 'SELL_BUILDING', enabled: true, tileId });
         if (!property.isMortgaged && property.level === 0) actions.push({ type: 'MORTGAGE_PROPERTY', enabled: true, tileId });
       }
@@ -120,13 +121,12 @@ export class GameEngine {
     const preRoll = isTurn && this.state.phase === 'PRE_ROLL_ACTION';
     const actions = [
       { type: 'ROLL_DICE', enabled: preRoll },
-      { type: 'BUY_STOCK', enabled: preRoll },
-      { type: 'SELL_STOCK', enabled: preRoll && Object.keys(player.stocks || {}).length > 0 },
-      { type: 'BUY_CARD', enabled: preRoll && player.cardPoints > 0 }
+      { type: 'BUY_STOCK', enabled: preRoll && !isRestDay(this.state) },
+      { type: 'SELL_STOCK', enabled: preRoll && !isRestDay(this.state) && Object.keys(player.stocks || {}).length > 0 },
+      { type: 'BUY_CARD', enabled: preRoll && player.cardPoints > 0 && player.cards.length < CARD_CAPACITY }
     ];
     actions.push(
-      { type: 'SELECT_DICE_COUNT', enabled: preRoll },
-      { type: 'BUY_ITEM', enabled: preRoll && player.cardPoints > 0 },
+      { type: 'BUY_ITEM', enabled: preRoll && player.cardPoints > 0 && itemsWithSpace(player).some(item => item.cost !== null) },
       { type: 'USE_ITEM', enabled: preRoll && (player.items?.length || 0) > 0 },
       { type: 'CREATE_MARKET_OFFER', enabled: preRoll },
       { type: 'ACCEPT_MARKET_OFFER', enabled: preRoll && this.state.marketOffers.some(offer => offer.sellerId !== player.id) },
@@ -305,12 +305,9 @@ export class GameEngine {
     if (player.id !== this.state.currentPlayerIndex || this.state.phase !== 'PRE_ROLL_ACTION') {
       return { success: false, reason: '当前不能掷骰子' };
     }
-    const vehicleLimit = player.vehicle === 'MOTOR' ? 2 : ['CAR', 'ENGINEER'].includes(player.vehicle) ? 3 : 1;
-    const diceCount = Math.max(1, Math.min(vehicleLimit, Number(player.selectedDiceCount || vehicleLimit)));
-    const dice = Array.from({ length: diceCount }, () => this.state.rng.int(1, 6));
-    if (player.moveLimitThisTurn === 1) dice.splice(0, dice.length, 1);
-    let steps = dice.reduce((sum, value) => sum + value, 0);
-    if (player.godType === 'BAD') steps = Math.max(1, Math.ceil(steps / 2));
+    const dice = Array.from({ length: vehicleDiceCount(player.vehicle) }, () => this.state.rng.int(1, 6));
+    const total = dice.reduce((sum, value) => sum + value, 0);
+    let steps = player.moveLimitThisTurn === 1 ? 1 : spiritRollSteps(player, total);
     let bonusSteps = 0;
     if (player.skillName === '牛仔冲锋' && player.moveLimitThisTurn !== 1 && this.state.rng.next() < 0.15) {
       bonusSteps = 2;
@@ -333,13 +330,10 @@ export class GameEngine {
   }
 
   selectDiceCount(player, count) {
-    const vehicleLimit = player.vehicle === 'MOTOR' ? 2 : ['CAR', 'ENGINEER'].includes(player.vehicle) ? 3 : 1;
-    const selected = Number(count);
-    if (!Number.isInteger(selected) || selected < 1 || selected > vehicleLimit) {
-      return { success: false, reason: `当前载具最多使用 ${vehicleLimit} 颗骰子` };
-    }
-    player.selectedDiceCount = selected;
-    return { success: true, type: 'DICE_COUNT_SELECTED', count: selected, vehicleLimit };
+    // Older clients may still confirm a dice count before rolling.
+    const fixed = vehicleDiceCount(player.vehicle);
+    if (Number(count) !== fixed) return { success: false, reason: `当前载具固定使用 ${fixed} 颗骰子` };
+    return { success: true, type: 'DICE_COUNT_SELECTED', count: fixed, vehicleLimit: fixed };
   }
 
   beginMove(player, steps, source = 'DICE') {
@@ -348,6 +342,9 @@ export class GameEngine {
       return { success: false, reason: '移动请求无效' };
     }
     this.state.pendingMove = { playerId: player.id, remainingSteps: count, source, path: [] };
+    player.tripSteps = 0;
+    player.passedBank = null;
+    player.lastCompanyVisit = null;
     this.state.phase = 'MOVING';
     return { success: true, type: 'MOVE_STARTED', playerId: player.id, steps: count, source };
   }
@@ -375,6 +372,7 @@ export class GameEngine {
     this.state.roadEntities.filter(entity => entity.type === 'TIME_BOMB' && entity.data?.attachedPlayerId === player.id)
       .forEach(entity => { entity.tileId = selected; });
     pending.path.push(selected);
+    player.tripSteps = pending.path.length;
     pending.remainingSteps--;
     const events = [{ type: 'PLAYER_STEPPED', playerId: player.id, tileId: selected, remainingSteps: pending.remainingSteps }];
 
@@ -414,7 +412,6 @@ export class GameEngine {
       const confinement = this.applyConfinement(player, 'HOSPITAL', 3, '地雷伤害');
       confinement.recipient.vehicle = 'WALK';
       confinement.recipient.fuelBoostTurns = 0;
-      confinement.recipient.selectedDiceCount = 1;
       events.push({ type: 'MINE_EXPLODED', playerId: confinement.recipient.id, tileId: selected, avoided: confinement.avoided });
       if (!confinement.avoided) this.state.addLog(`💣 轰！${confinement.recipient.name} 被地雷炸伤，住院 ${confinement.turns} 回合！`, 'danger');
     }
@@ -425,31 +422,8 @@ export class GameEngine {
       events.push(...roadEvents);
     }
 
-    // 检查经过其他玩家时的神明擦肩转移
-    events.push(...this.state.checkGodCollision(player));
-    const boardGod = this.state.checkBoardGodCollision(player);
-    if (boardGod) events.push({ type: 'BOARD_GOD_COLLECTED', playerId: player.id, godType: boardGod.type, godName: boardGod.name, icon: boardGod.icon, tone: boardGod.tone, duration: boardGod.duration, previousGodType: boardGod.previousGodType, tileId: selected });
-
-    if (player.godType === 'EARTH' && isPropertyTile(this.state.getTile(selected)) && property.owner === null) {
-      property.owner = player.id;
-      if (property.level === 0) property.level = 1;
-      this.state.assetRevision++;
-      events.push({ type: 'PROPERTY_CHANGED', tileId: selected, ownerId: player.id, level: property.level });
-    }
-
-    if (player.godType === 'ANGEL' && isPropertyTile(this.state.getTile(selected)) && property.level < propertyLimit(property.buildingType, this.state.mapId)) {
-      property.level++;
-      this.state.assetRevision++;
-      events.push({ type: 'PROPERTY_CHANGED', tileId: selected, ownerId: property.owner, level: property.level });
-      this.state.addLog(`👼 天使降临！${this.state.getTile(selected).name} 房屋免费加盖 1 层！`, 'gold');
-    }
-
-    if (player.godType === 'DEMON' && isPropertyTile(this.state.getTile(selected)) && property.level > 0) {
-      property.level--;
-      this.state.assetRevision++;
-      events.push({ type: 'PROPERTY_CHANGED', tileId: selected, ownerId: property.owner, level: property.level });
-      this.state.addLog(`👿 恶魔侵袭！${this.state.getTile(selected).name} 房屋遭到拆除 1 层！`, 'danger');
-    }
+    const spiritEvent = applyPassingSpirit(this.state, player, selected);
+    if (spiritEvent) events.push(spiritEvent);
 
     if (player.vehicle === 'ENGINEER' && isPropertyTile(this.state.getTile(selected))
       && property.owner !== null && property.owner !== player.id && property.level > 0) {
@@ -459,6 +433,9 @@ export class GameEngine {
       this.state.addLog(`🚜 工程履带车拆除了【${this.state.getTile(selected).name}】1 层建筑。`, 'danger');
     }
 
+    if (pending.remainingSteps > 0 && this.state.getTile(selected).type === TileType.BANK) {
+      player.passedBank = { tileId: selected, day: this.state.calendar.day };
+    }
     if (pending.remainingSteps <= 0) {
       this.state.pendingMove = null;
       this.state.phase = 'LANDING_ACTION';
@@ -480,7 +457,6 @@ export class GameEngine {
       pending.remainingSteps = 0;
       player.vehicle = 'WALK';
       player.fuelBoostTurns = 0;
-      player.selectedDiceCount = 1;
       const confinement = this.applyConfinement(player, 'HOSPITAL', 3, '道路地雷');
       events.push({ type: 'MINE_EXPLODED', playerId: confinement.recipient.id, tileId: entity.tileId });
       remove();
@@ -489,8 +465,7 @@ export class GameEngine {
       entity.expiresRound = this.state.round + 3;
       events.push({ type: 'ROAD_ENTITY_CHANGED', entityId: entity.id, tileId: entity.tileId, attachedPlayerId: player.id });
     } else if (entity.type === 'GIFT_BOX') {
-      const item = this.state.rng.pick(ITEMS.filter(definition => definition.cost !== null));
-      if (item) this.state.inventoryManager.addItem(player, item.id);
+      this.state.inventoryManager.grantRandomItem(player, ITEMS.filter(item => item.cost !== null), this.state.rng);
       remove();
     } else if (entity.type === 'COUPON_CHEST') {
       player.cardPoints += 120;
@@ -512,6 +487,9 @@ export class GameEngine {
     const target = Number(tileId);
     if (!this.state.getTile(target)) return { success: false, reason: '跃迁目标无效' };
     player.currentTile = target;
+    player.tripSteps = 0;
+    player.passedBank = null;
+    player.lastCompanyVisit = null;
     this.state.pendingMove = null;
     this.state.phase = 'LANDING_ACTION';
     return {
@@ -640,18 +618,7 @@ export class GameEngine {
   }
 
   getPropertyActionCost(player, tileId, action = 'BUY') {
-    const tile = this.state.getTile(tileId);
-    if (!tile || !player) return 0;
-    const property = this.state.propertyManager.getProperty(tileId);
-    const building = BUILDINGS.find(definition => definition.id === property?.buildingType);
-    let cost = action === 'UPGRADE'
-      ? Math.round((tile.buildCost || 0) * (building?.buildMultiplier || 1) * getModePropertyCostMultiplier(this.state.gameMode))
-      : Math.round((tile.price || 0) * getModePropertyCostMultiplier(this.state.gameMode));
-    if (player.godType === 'LUCK') return 0;
-    if (player.skillName === '商业奇才') cost = Math.round(cost * 0.85);
-    else if (action === 'UPGRADE' && player.skillName === '商业神童') cost = Math.round(cost * 0.75);
-    if (hasChairmanPerk(this.state, player.id, 'BUILD')) cost = Math.round(cost * 0.85);
-    return cost;
+    return quotePropertyAction(this.state, player, tileId, action);
   }
 
   settleRent(player, tileId) {
@@ -671,20 +638,12 @@ export class GameEngine {
       this.state.addLog(`💎 ${player.name} 触发商业人脉，免除【${tile.name}】过路费！`, 'gold');
       return withFacility({ success: true, type: 'RENT_WAIVED', amount: 0 });
     }
-    let amount = this.state.propertyManager.calculateToll(tileId, this.state.newsEffect, this.state.priceIndex, player);
+    const { amount, insuranceDiscount } = quoteRentPayment(this.state, player, owner, tileId);
     if (amount <= 0) {
       this.state.addLog(`🌿 ${player.name} 免费参观了【${tile.name}】。`, 'accent');
       return withFacility({ success: true, type: 'RENT_WAIVED', amount: 0 });
     }
-    if (player.godType === 'MISFORTUNE' || player.godType === 'GREAT_POOR' || player.godType === 'SMALL_POOR') amount *= 2;
-    if (player.godType === 'FORTUNE') amount = Math.max(1, Math.round(amount * 0.5));
-    if (owner.skillName === '土地公庇护') amount = Math.round(amount * 1.2);
-    if (owner.skillName === '皇家威严') amount = Math.round(amount * 1.25);
-    if (hasChairmanPerk(this.state, player.id, 'INSURANCE')) {
-      const original = amount;
-      amount = Math.max(1, Math.round(amount * 0.8));
-      this.state.addLog(`🛟 蓝港保险为 ${player.name} 理赔 $${(original - amount).toLocaleString()} 租金。`, 'gold');
-    }
+    if (insuranceDiscount) this.state.addLog(`🛟 蓝港保险为 ${player.name} 理赔 $${insuranceDiscount.toLocaleString()} 租金。`, 'gold');
     if (player.cash < amount) {
       this.cancelPlayerMarketOffers(player, 'DEBT_SETTLEMENT');
       this.state.pendingDebt = {
@@ -714,10 +673,9 @@ export class GameEngine {
     if (!property || property.owner !== player.id || property.level <= 0) return { success: false, reason: '没有可出售建筑' };
     if (this.isPropertyListed(tileId)) return { success: false, reason: '地产挂牌中，请先撤销挂牌' };
     if (this.state.researchTasks.some(task => task.tileId === Number(tileId))) return { success: false, reason: '研究所仍有研发任务' };
-    property.level--;
-    const building = BUILDINGS.find(definition => definition.id === property.buildingType);
     const recoveryRate = hasChairmanPerk(this.state, player.id, 'MATERIAL') ? 0.65 : 0.5;
-    const value = Math.round((tile.buildCost || 0) * (building?.buildMultiplier || 1) * recoveryRate);
+    const value = Math.round(constructionCost(tile, property.buildingType, property.level) * recoveryRate);
+    property.level--;
     player.cash += value;
     this.state.assetRevision++;
     this.state.addLog(`🏗️ ${player.name} 出售【${tile.name}】一层建筑，回笼 $${value.toLocaleString()}。`, 'accent');
@@ -827,13 +785,13 @@ export class GameEngine {
         if (sold.success) events.push(...(sold.events || []));
       }
     }
-    const owned = [...this.state.propertyManager.properties.entries()]
-      .filter(([, property]) => property.owner === player.id)
+    const owned = getLiquidatableLots(this.state, player.id)
       .sort((a, b) => this.state.propertyManager.calculateToll(a[0]) - this.state.propertyManager.calculateToll(b[0]));
     for (const [tileId, property] of owned) {
       while (player.cash < debt.amountDue && property.level > 0) {
         const sold = this.sellBuilding(player, tileId);
-        if (sold.success) events.push({ ...sold, type: 'ASSET_LIQUIDATED' });
+        if (!sold.success) break;
+        events.push({ ...sold, type: 'ASSET_LIQUIDATED' });
       }
       if (player.cash >= debt.amountDue) break;
     }
@@ -910,7 +868,7 @@ export class GameEngine {
       beneficiaryId: lot.creditorId,
       bankruptcy: true,
       tileId: lot.tileId,
-      minimumBid: Math.ceil(Math.max(100, (tile.price + (tile.buildCost || 0) * lot.level) * 0.45) / 100) * 100,
+      minimumBid: Math.ceil(Math.max(100, (tile.price + buildingValue(tile, lot.buildingType, lot.level)) * 0.45) / 100) * 100,
       bidderOrder: bidders,
     });
     return this.state.auction;
@@ -918,14 +876,13 @@ export class GameEngine {
 
   resolveSpecialLanding(player, tileId) {
     const tile = this.state.getTile(tileId);
-    const duration = player.skillName === '石油大亨' ? 4 : 3;
     if (this.state.gameMode === 'HEAT' && (isPropertyTile(tile) || tile.type === TileType.ROAD)) {
       const attackCards = ['MISSILE', 'MINE', 'NUKES', 'OBSTACLE', 'TURTLE'];
       const reward = this.state.rng.pick(attackCards);
-      if (player.cards.length < CARD_CAPACITY) player.cards.push(reward);
+      const granted = addCard(player, reward);
       player.cardPoints += 25;
-      this.state.addLog(`🔥 ${player.name} 从热斗补给格获得攻击卡片与 25 点券！`, 'gold');
-      return { type: 'HEAT_SUPPLY', cardId: reward, amount: 25 };
+      this.state.addLog(`🔥 ${player.name} 从热斗补给格获得${granted ? '攻击卡片与 ' : ''}25 点券！`, 'gold');
+      return { type: 'HEAT_SUPPLY', cardId: granted ? reward : null, amount: 25 };
     }
     if (tile.type === TileType.COUPON) {
       const baseAmount = tile.couponAmount || 30;
@@ -949,7 +906,10 @@ export class GameEngine {
         return { type: 'COUPON_COLLECTED', amount, source: 'TREASURE' };
       }
       const card = this.state.rng.pick(cardManager.getAllCards());
-      if (player.cards.length < CARD_CAPACITY) player.cards.push(card.id);
+      if (!addCard(player, card.id)) {
+        this.state.addLog(`🎁 ${player.name} 的手牌已满，宝箱卡片未领取。`, 'accent');
+        return { type: 'INVENTORY_CHANGED', inventory: 'CARD', cardId: null, full: true, source: 'TREASURE' };
+      }
       this.state.addLog(`🎁 ${player.name} 从宝箱中获得【${card.name}】！`, 'gold');
       return { type: 'CARD_GAINED', cardId: card.id, source: 'TREASURE' };
     }
@@ -992,6 +952,10 @@ export class GameEngine {
       this.state.addLog(`🏬 ${player.name} 到访【${offer.tileName}】，领取 ${amount} 点券并开启本轮限定货架。`, 'accent');
       return { type: 'CARD_SHOP_OFFER', amount, offer };
     }
+    if (isRestDay(this.state) && [TileType.BANK, TileType.STOCK].includes(tile.type)) {
+      this.state.addLog(`🏦 ${tile.name} 今日休息，明日恢复营业。`, 'accent');
+      return { type: 'MARKET_CLOSED', tileId, tileType: tile.type };
+    }
     if (tile.type === TileType.BANK) {
       return { type: 'OPEN_BANK', cash: player.cash, deposit: player.deposit || 0 };
     }
@@ -1015,19 +979,18 @@ export class GameEngine {
     }
     if (tile.type === TileType.COMPANY) {
       const company = this.state.companyManager.get(tile.companyId);
-      if (!company) return { type: 'NO_ACTION' };
-      const isChairman = company.chairmanId === player.id;
-      const fee = companyVisitFee(company, player, this.state.priceIndex);
+      if (!company || (player.lastCompanyVisit?.tileId === tileId && player.lastCompanyVisit.day === this.state.calendar.day)) return { type: 'NO_ACTION' };
+      player.lastCompanyVisit = { tileId, day: this.state.calendar.day };
+      const { fee, service, exempt: isChairman } = getCompanyVisitQuote(this.state, company, player);
       player.cash -= fee;
       this.state.companyManager.recordRevenue(company.id, fee);
       if (isChairman && company.perk === 'SHOP') {
-        const gift = this.state.rng.pick(ITEMS.filter(item => item.cost !== null));
-        if (gift) this.state.inventoryManager.addItem(player, gift.id);
+        this.state.inventoryManager.grantRandomItem(player, ITEMS.filter(item => item.cost !== null), this.state.rng);
       }
       this.state.addLog(isChairman
         ? `🏢 ${player.name} 以董事长身份视察【${company.name}】。`
-        : `🏢 ${player.name} 在【${company.name}】消费 $${fee.toLocaleString()}。`, isChairman ? 'gold' : 'accent');
-      return { type: 'COMPANY_VISIT', companyId: company.id, fee, chairmanId: company.chairmanId };
+        : `🏢 ${player.name} 在【${company.name}】办理${service}，支付 $${fee.toLocaleString()}。`, isChairman ? 'gold' : 'accent');
+      return { type: 'COMPANY_VISIT', companyId: company.id, fee, service, chairmanId: company.chairmanId };
     }
     if (tile.type === TileType.MINIGAME) {
       this.state.minigameState = { playerId: player.id, gameId: tile.minigameId, tileId, status: 'OPEN' };
@@ -1048,7 +1011,7 @@ export class GameEngine {
       const specialChance = this.resolveChanceEffect(player, chance);
       if (specialChance) return specialChance;
       if (chance.isGain || player.skillName === '自然之福') {
-        const amount = Math.round(Math.abs(chance.amount) * (player.godType === 'FORTUNE' ? 1.5 : 1));
+        const amount = Math.round(Math.abs(chance.amount) * (player.godType === 'FORTUNE' ? 1.2 : 1));
         player.cash += amount;
         this.state.addLog(`❓ 【${chance.title}】获得 $${amount.toLocaleString()}！`, 'gold');
         return { type: 'CASH_GAINED', amount, chance, amplifiedByGod: player.godType === 'FORTUNE' };
@@ -1071,22 +1034,21 @@ export class GameEngine {
     const spiritByType = {
       [TileType.GOD_MISFORTUNE]: 'MISFORTUNE',
       [TileType.GOD_EARTH]: 'EARTH',
-      [TileType.GOD_BAD]: 'BAD'
+      [TileType.GOD_BAD]: 'BAD',
+      [TileType.GOD_ANGEL]: 'ANGEL',
+      [TileType.GOD_DEMON]: 'DEMON'
     };
     if (tile.type === TileType.GOD_FORTUNE || spiritByType[tile.type]) {
       const godType = tile.type === TileType.GOD_FORTUNE
         ? (tile.spirit || (tileId === 28 ? 'LUCK' : 'FORTUNE'))
         : spiritByType[tile.type];
-      const attached = attachGod(player, godType, godType === 'BAD' ? 3 : duration);
+      const attached = attachGod(player, godType);
       const cards = [];
       for (let i = 0; i < (tile.cardReward || 0); i++) {
         const card = this.state.rng.pick(cardManager.getAllCards());
-        if (player.cards.length < CARD_CAPACITY) {
-          player.cards.push(card.id);
-          cards.push(card.id);
-        }
+        if (addCard(player, card.id)) cards.push(card.id);
       }
-      this.state.addLog(`${attached.rule.icon} ${player.name} 获得运势精灵【${attached.rule.name}】${player.godTurns} 回合。`, attached.rule.tone);
+      this.state.addLog(`${attached.rule.icon} ${player.name} 与【${attached.rule.name}】结伴 ${player.godTurns} 天。`, attached.rule.tone);
       if (cards.length) this.state.addLog(`🌟 福星额外赠送 ${cards.length} 张卡片！`, 'gold');
       return { type: 'STATUS_APPLIED', status: player.godType, statusName: attached.rule.name, icon: attached.rule.icon, tone: attached.rule.tone, previousGodType: attached.previousGodType, duration: player.godTurns, cards };
     }
@@ -1106,15 +1068,16 @@ export class GameEngine {
     switch (chance.kind) {
       case 'QUEST':
         return startQuest(this.state, player, chance.questId, chance);
-      case 'CARD_POINTS':
-        player.cardPoints = Math.max(0, (player.cardPoints || 0) + signed);
-        return { type: 'INVENTORY_CHANGED', inventory: 'CARD_POINTS', amount: signed, chance };
+      case 'CARD_POINTS': {
+        const reward = Math.max(0, signed);
+        player.cardPoints += reward;
+        return { type: 'INVENTORY_CHANGED', inventory: 'CARD_POINTS', amount: reward, chance };
+      }
       case 'ITEM':
       case 'RESEARCH_ITEM': { // Research items can also enter the normal item inventory as prototypes.
-        const pool = Object.values(ITEMS).filter(item => chance.kind === 'RESEARCH_ITEM' ? item.researchLevel : item.buyable);
-        const item = this.state.rng.pick(pool);
-        const added = item ? this.state.inventoryManager.addItem(player, item.id) : { success: false };
-        return { type: 'INVENTORY_CHANGED', inventory: 'ITEM', itemId: added.success ? item.id : null, full: !added.success, chance };
+        const pool = ITEMS.filter(item => chance.kind === 'RESEARCH_ITEM' ? item.researchLevel : item.cost !== null);
+        const itemId = this.state.inventoryManager.grantRandomItem(player, pool, this.state.rng);
+        return { type: 'INVENTORY_CHANGED', inventory: 'ITEM', itemId, full: !itemId, chance };
       }
       case 'ITEM_LOSS': {
         const itemId = this.state.rng.pick(player.items || []);
@@ -1123,19 +1086,16 @@ export class GameEngine {
       }
       case 'CARD': {
         const card = this.state.rng.pick(cardManager.getAllCards());
-        const added = Boolean(card && player.cards.length < CARD_CAPACITY);
-        if (added) player.cards.push(card.id);
+        const added = addCard(player, card.id);
         return { type: 'INVENTORY_CHANGED', inventory: 'CARD', cardId: added ? card.id : null, full: !added, chance };
       }
       case 'VEHICLE':
         player.vehicle = chance.vehicle || 'WALK';
         player.fuelBoostTurns = 0;
-        player.selectedDiceCount = Math.min(player.selectedDiceCount || 1, player.vehicle === 'CAR' ? 3 : player.vehicle === 'MOTOR' ? 2 : 1);
         return { type: 'STATUS_CHANGED', playerId: player.id, status: player.vehicle, chance };
       case 'HOSPITAL': {
         player.vehicle = 'WALK';
         player.fuelBoostTurns = 0;
-        player.selectedDiceCount = 1;
         const confinement = this.applyConfinement(player, 'HOSPITAL', chance.amount || 2, chance.title);
         return { type: confinement.avoided ? 'NEGATIVE_BLOCKED' : 'HOSPITALIZED', playerId: confinement.recipient.id, duration: confinement.turns, chance };
       }
@@ -1150,6 +1110,7 @@ export class GameEngine {
         return { type: 'ROAD_ENTITY_CHANGED', tileId: target, entityType: 'BARRIER', chance };
       }
       case 'STOCK':
+        if (isRestDay(this.state)) return { type: 'MARKET_CLOSED', tileType: TileType.STOCK, chance };
         this.state.stockMarket.forceStockSurge(chance.stockId, Boolean(chance.isGain));
         return { type: 'STOCK_CHANGED', stockId: chance.stockId, chance };
       case 'COMPANY': {
@@ -1187,7 +1148,7 @@ export class GameEngine {
         return { type: 'BANK_TRANSFERRED', direction: chance.isGain ? 'DEPOSIT_REWARD' : 'DEPOSIT_FEE', amount: Math.abs(signed), chance };
       case 'GOD': {
         const god = this.state.rng.pick(['LUCK', 'FORTUNE', 'GREAT_FORTUNE', 'EARTH', 'ANGEL']);
-        const attached = attachGod(player, god, chance.amount || 3);
+        const attached = attachGod(player, god);
         return { type: 'STATUS_APPLIED', status: god, statusName: attached.rule.name, icon: attached.rule.icon, tone: attached.rule.tone, previousGodType: attached.previousGodType, duration: player.godTurns, chance };
       }
       default:
@@ -1260,8 +1221,8 @@ export class GameEngine {
     targets.forEach(target => {
       if (effectId === 'CASH_RAIN') target.cash += 800;
       else if (effectId === 'DEPOSIT_ALL') { target.deposit += target.cash; target.cash = 0; }
-      else if (effectId === 'GAIN_CARD' && target.cards.length < CARD_CAPACITY) target.cards.push(this.state.rng.pick(cardManager.getAllCards()).id);
-      else if (effectId === 'GAIN_ITEM') this.state.inventoryManager.addItem(target, this.state.rng.pick(ITEMS).id);
+      else if (effectId === 'GAIN_CARD') addCard(target, this.state.rng.pick(cardManager.getAllCards()).id);
+      else if (effectId === 'GAIN_ITEM') this.state.inventoryManager.grantRandomItem(target, ITEMS, this.state.rng);
       else if (effectId === 'STOP_ONE') target.hibernateTurns = Math.max(target.hibernateTurns, 1);
       else if (effectId === 'HOSPITAL') this.applyConfinement(target, 'HOSPITAL', 3, '魔法屋');
       else if (effectId === 'TURN_AROUND') target.direction *= -1;
@@ -1402,10 +1363,8 @@ export class GameEngine {
     let result = { success: true, type: 'ITEM_USED', itemId };
     if (itemId === 'MOTOR' || itemId === 'CAR') {
       player.vehicle = itemId;
-      player.selectedDiceCount = itemId === 'CAR' ? 3 : 2;
     } else if (itemId === 'ENGINEERING_CAR') {
       player.vehicle = 'ENGINEER';
-      player.selectedDiceCount = 3;
       player.engineeringTurns = 7;
     } else if (itemId === 'BARRIER' || itemId === 'MINE_ITEM' || itemId === 'TIME_BOMB') {
       const entityType = itemId === 'BARRIER' ? 'BARRIER' : itemId === 'MINE_ITEM' ? 'MINE' : 'TIME_BOMB';
@@ -1423,7 +1382,7 @@ export class GameEngine {
       const steps = Number(value);
       if (!Number.isInteger(steps) || steps < 1 || steps > 6) return { success: false, reason: '指定步数无效' };
       this.state.phase = 'ROLLING';
-      result = { success: true, type: 'ITEM_USED', itemId, followUp: { type: 'MOVE_REQUESTED', mode: 'ROLL', steps } };
+      result = { success: true, type: 'ITEM_USED', itemId, followUp: { type: 'MOVE_REQUESTED', mode: 'ROLL', steps: spiritRollSteps(player, steps) } };
     } else if (itemId === 'TELEPORTER') {
       if (!this.state.getTile(Number(targetId))) return { success: false, reason: '传送目标无效' };
       result = { success: true, type: 'ITEM_USED', itemId, followUp: { type: 'MOVE_REQUESTED', mode: 'TELEPORT', tileId: Number(targetId) } };
@@ -1440,6 +1399,7 @@ export class GameEngine {
         stocks: structuredClone(checkpoint.stocks),
         ...checkpoint.statuses
       });
+      restorePossession(player);
     }
     if (!result.success) return result;
     this.state.inventoryManager.removeItem(player, itemId);
@@ -1462,7 +1422,6 @@ export class GameEngine {
       this.state.players.filter(target => !target.isBankrupt && target.currentTile === tileId).forEach(target => {
         target.vehicle = 'WALK';
         target.fuelBoostTurns = 0;
-        target.selectedDiceCount = 1;
         this.applyConfinement(target, 'HOSPITAL', destructive ? 5 : 3, destructive ? '聚变飞弹' : '战术飞弹');
       });
       this.state.roadEntities = this.state.roadEntities.filter(entity => entity.tileId !== tileId);
@@ -1571,13 +1530,12 @@ export class GameEngine {
     const kind = payload.kind;
     const contentId = payload.contentId;
     const price = Math.max(1, Math.floor(Number(payload.price)));
-    if (!['PROPERTY', 'ITEM', 'CARD'].includes(kind) || !price) return { success: false, reason: '挂牌内容无效' };
+    if (kind !== 'PROPERTY') return { success: false, reason: '现金交易大厅只接受地产' };
+    if (!Number.isFinite(price)) return { success: false, reason: '挂牌价格无效' };
     const asset = getMarketAsset(this.state, kind, contentId);
     if (!asset) return { success: false, reason: '挂牌资产不存在' };
-    if (kind === 'PROPERTY' && asset.ownerId !== player.id) return { success: false, reason: '没有该地产' };
-    if (kind === 'PROPERTY' && !asset.transferable) return { success: false, reason: '抵押中的地产不能挂牌' };
-    if (kind === 'ITEM' && !player.items.includes(contentId)) return { success: false, reason: '没有该道具' };
-    if (kind === 'CARD' && !player.cards.includes(contentId)) return { success: false, reason: '没有该卡片' };
+    if (asset.ownerId !== player.id) return { success: false, reason: '没有该地产' };
+    if (!asset.transferable) return { success: false, reason: '抵押中的地产不能挂牌' };
     if (this.state.marketOffers.some(item => item.sellerId === player.id && item.kind === kind && String(item.contentId) === String(contentId))) {
       return { success: false, reason: '该资产已经挂牌' };
     }
@@ -1604,20 +1562,7 @@ export class GameEngine {
       return { success: false, reason: '挂牌已经失效' };
     }
     if (player.cash < offer.price) return { success: false, reason: '现金不足' };
-    if (!canReceiveMarketAsset(player, offer.kind)) return { success: false, reason: offer.kind === 'CARD' ? '卡片栏已满' : '道具栏已满' };
-    if (offer.kind === 'PROPERTY') {
-      const property = this.state.propertyManager.getProperty(Number(offer.contentId));
-      if (property?.owner !== seller.id) return { success: false, reason: '地产已不属于卖家' };
-      property.owner = player.id;
-    } else {
-      const source = offer.kind === 'ITEM' ? seller.items : seller.cards;
-      const target = offer.kind === 'ITEM' ? player.items : player.cards;
-      const capacity = offer.kind === 'ITEM' ? ITEM_CAPACITY : CARD_CAPACITY;
-      const index = source.indexOf(offer.contentId);
-      if (index < 0 || target.length >= capacity) return { success: false, reason: index < 0 ? '物品已不存在' : '背包已满' };
-      source.splice(index, 1);
-      target.push(offer.contentId);
-    }
+    this.state.propertyManager.getProperty(Number(offer.contentId)).owner = player.id;
     player.cash -= offer.price;
     seller.cash += offer.price;
     this.state.marketOffers = this.state.marketOffers.filter(item => item.id !== offer.id
@@ -1689,6 +1634,7 @@ export class GameEngine {
   }
 
   tradeStock(player, action, stockId, shares) {
+    if (isRestDay(this.state)) return { success: false, reason: '休息日股市休市' };
     const canTradeBeforeRoll = player.id === this.state.currentPlayerIndex && this.state.phase === 'PRE_ROLL_ACTION';
     const canSellForDebt = action === 'SELL'
       && this.state.phase === 'DEBT_SETTLEMENT'
@@ -1744,11 +1690,10 @@ export class GameEngine {
     const card = cardManager.getCardById(cardId);
     if (!card) return { success: false, reason: '卡片不存在' };
     if (shopVisit && !isOfferedAtShop(shopVisit, 'CARD', cardId)) return { success: false, reason: '本轮货架没有该卡片' };
-    if ((player.cards?.length || 0) >= CARD_CAPACITY) return { success: false, reason: '卡片栏已满' };
     const cost = this.getCardCost(player, card, tileId);
     if (player.cardPoints < cost) return { success: false, reason: '卡片积分不足', cost };
+    if (!addCard(player, cardId)) return { success: false, reason: '卡片栏已满' };
     player.cardPoints -= cost;
-    player.cards.push(cardId);
     this.state.addLog(`🛒 ${player.name} 消费 ${cost} 积分兑换了【${card.name}】！`, 'accent');
     return { success: true, type: 'CARD_BOUGHT', playerId: player.id, cardId, cost, shopTileId: shopVisit?.tileId ?? null };
   }
@@ -1771,7 +1716,7 @@ export class GameEngine {
         const steps = Number(value);
         if (!Number.isInteger(steps) || steps < 1 || steps > 6) return { success: false, reason: '骰子点数无效' };
         this.state.phase = 'ROLLING';
-        followUp = { type: 'MOVE_REQUESTED', mode: 'ROLL', steps };
+        followUp = { type: 'MOVE_REQUESTED', mode: 'ROLL', steps: spiritRollSteps(player, steps) };
         break;
       }
       case 'OBSTACLE':
@@ -1812,11 +1757,11 @@ export class GameEngine {
       case 'RED_BULL':
         this.state.stockMarket.forceStockSurge(String(targetId), true);
         break;
-      case 'FORTUNE_GOD':
-        player.godType = 'LUCK';
-        player.godTurns = 3;
-        events.push({ type: 'STATUS_CHANGED', playerId: player.id, status: 'LUCK' });
+      case 'FORTUNE_GOD': {
+        const attached = attachGod(player, 'LUCK');
+        events.push({ type: 'STATUS_CHANGED', playerId: player.id, status: 'LUCK', duration: attached.duration });
         break;
+      }
       case 'TURTLE':
         targetPlayer.turtleTurns = this.getNegativeDuration(targetPlayer, 3);
         break;
@@ -1829,8 +1774,7 @@ export class GameEngine {
         player.sleepwalkTurns = 0;
         player.isSleepwalkingThisTurn = false;
         if (player.godType === 'MISFORTUNE' || player.godType === 'BAD') {
-          player.godType = null;
-          player.godTurns = 0;
+          detachGod(player);
           events.push({ type: 'STATUS_CHANGED', playerId: player.id, status: null });
         }
         break;
@@ -1986,15 +1930,14 @@ export class GameEngine {
       case 'SUMMON_GOD': {
         const gods = ['FORTUNE', 'GREAT_FORTUNE', 'LUCK', 'EARTH', 'ANGEL'];
         const chosen = this.state.rng.pick(gods);
-        const attached = attachGod(player, chosen, 4);
-        this.state.addLog(`🧧 虔诚祈祷！${player.name} 成功召唤【${attached.rule.name}】附体 ${player.godTurns} 回合！`, 'gold');
+        const attached = attachGod(player, chosen);
+        this.state.addLog(`🧧 虔诚祈祷！${player.name} 成功召唤【${attached.rule.name}】附身 ${player.godTurns} 天！`, 'gold');
         events.push({ type: 'STATUS_CHANGED', playerId: player.id, status: chosen, statusName: attached.rule.name, duration: attached.duration });
         break;
       }
       case 'BANISH_GOD': {
-        player.godType = null;
-        player.godTurns = 0;
-        this.state.addLog(`💨 ${player.name} 使用【送神符】驱散了身上的负面神仙！`, 'accent');
+        detachGod(player);
+        this.state.addLog(`💨 ${player.name} 使用【送神符】结束了附身。`, 'accent');
         events.push({ type: 'STATUS_CHANGED', playerId: player.id, status: null });
         break;
       }

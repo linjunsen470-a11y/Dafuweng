@@ -19,7 +19,7 @@ describe('turn and arrival presentation rules', () => {
     player.godTurns = 2;
     const brief = getTurnBrief(state, player);
     expect(brief).toMatchObject({ rank: 2, activeCount: 2, propertyCount: 0, objective: '寻找反超窗口' });
-    expect(brief.statuses).toContainEqual(expect.objectContaining({ icon: '✨', tone: 'god' }));
+    expect(brief.statuses).toContainEqual(expect.objectContaining({ icon: '✨', tone: 'god', label: '潮灯使 · 2天' }));
   });
 
   it('distinguishes investment opportunities, own assets, and rent danger', () => {

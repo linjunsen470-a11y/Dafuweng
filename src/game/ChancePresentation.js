@@ -48,7 +48,7 @@ function outcomeFor(chance, event) {
   }
   if (event.type === 'HOSPITALIZED') return `住院疗养 ${event.duration} 回合`;
   if (event.type === 'STATUS_CHANGED') return chance.isGain ? `获得状态 · ${event.status}` : `状态变为 · ${event.status}`;
-  if (event.type === 'STATUS_APPLIED') return `${event.statusName || '运势精灵'}附身 ${event.duration} 回合`;
+  if (event.type === 'STATUS_APPLIED') return `${event.statusName || '运势精灵'}附身 ${event.duration} 天`;
   if (event.type === 'ROAD_ENTITY_CHANGED') return '前方道路出现折叠路障';
   if (event.type === 'STOCK_CHANGED') return `${chance.isGain ? '利好' : '利空'}冲击 · ${event.stockId} 股票`;
   if (event.type === 'COMPANY_SETTLED') return `${chance.isGain ? '获得' : '支付'} ${money(Math.abs(event.amount))}`;

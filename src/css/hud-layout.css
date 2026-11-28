@@ -29,10 +29,8 @@
 .hud-layer .current-turn-banner { align-self:center; max-width:95px; width:auto; max-height:36px; overflow:auto; font-size:11px; line-height:14px; margin:0; padding:2px; }
 .hud-layer .action-buttons { width:auto; grid-template-columns:auto 1.3fr 1fr 1fr 1fr; align-items:stretch; gap:3px; }
 .hud-layer .action-buttons .btn-action { min-height:36px; padding:3px; font-size:11px; gap:1px; }
-.hud-layer .action-buttons .dice-count-control { display:flex; flex-direction:row; gap:1px; padding:1px; min-height:0; }
-[data-dice] { border:0; background:transparent; color:var(--ink); align-self:center; font:21px/1.2 sans-serif; padding:2px; cursor:pointer; }
-[data-dice]:disabled { opacity:.35; }
-[data-dice][aria-pressed=true] { background:var(--honey); border-radius:4px; }
+.hud-layer .vehicle-dice { align-self:center; white-space:nowrap; color:var(--ink); font-size:12px; }
+.hud-layer .vehicle-dice output { font-weight:800; }
 .hud-layer #btn-roll { box-shadow:0 2px 0 #995522; font-weight:900; }
 @keyframes roll-glow { 50% { box-shadow:0 2px 0 #995522,0 0 8px 2px #f7af3b; } }
 @media(prefers-reduced-motion:no-preference) {
@@ -58,6 +56,18 @@
 .onboarding-guide [data-next] { background:var(--honey); }
 .guide-target { outline:2px dashed #a25a22; outline-offset:1px; }
 @media(min-width:821px) { #tray-cards button:nth-child(n+7) { display:none; } }
+@media(min-width:1200px) {
+  .hud-layer .control-panel {
+    width: max-content;
+    max-width: calc(100vw - 340px);
+    grid-template-columns: minmax(0, auto) auto auto;
+    align-items: center;
+    column-gap: 8px;
+  }
+  .hud-layer .hand-tray { grid-column: auto; }
+  .hand-tray #tray-cards img { height: 36px; }
+  .hud-layer .action-buttons { min-width: 255px; }
+}
 @media(max-width:820px) {
   .hud-layer .top-bar { gap:3px; }
   .hud-layer .world-status { height:34px; width:auto; padding:2px 4px; }
@@ -82,4 +92,28 @@
   #tray-cards { scrollbar-width:none; }
   #tray-cards button { width:48px; }
   #tray-cards img { height:24px; }
+}
+
+.route-target-bar:has(.quay-route-choice) {
+  width: max-content;
+  align-items: stretch;
+}
+.route-target-bar button.quay-route-choice {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  align-content: start;
+}
+.quay-route-choice strong::before {
+  content: attr(data-route-number);
+  display: inline-grid;
+  place-items: center;
+  width: 1.45em;
+  height: 1.45em;
+  margin-inline-end: .32em;
+  color: #fff9e9;
+  background: var(--street-color);
+  border-radius: 50%;
+  font: bold 12px/1 sans-serif;
 }

@@ -1,5 +1,3 @@
-import { getGodRule } from '../game/GodRules.js';
-
 // Resolve a hit on a nested GLB part to the same tile in both inspection modes.
 export function pickBoardTarget(ray, board, pawns, state) {
   const entries = new Map();
@@ -13,10 +11,6 @@ export function pickBoardTarget(ray, board, pawns, state) {
   for (const player of state.players) {
     const mesh = pawns?.getPawnMesh(player.id);
     if (mesh) entries.set(mesh, { id: player.currentTile, name: player.name });
-  }
-  for (const god of state.boardGods || []) {
-    const mesh = pawns?.boardGodMeshes.get(god.id);
-    if (mesh) entries.set(mesh, { id: god.tileId, name: getGodRule(god.type)?.name });
   }
   for (const hit of ray.intersectObjects([...entries.keys()], true)) {
     const material = Array.isArray(hit.object.material) ? hit.object.material[hit.face?.materialIndex] : hit.object.material;

@@ -1,3 +1,4 @@
+import { getGodRule } from '../game/GodRules.js';
 import * as THREE from 'three';
 import { playEffect, quietMotion, releaseEffect } from './EffectTimeline.js';
 import { describeCharacterReactions } from '../game/CharacterReactions.js';
@@ -82,10 +83,8 @@ export class BoardEffects {
       this.blast(pawn?.position, event.targetId, event.itemId === 'NUCLEAR_MISSILE');
     } else if (event.type === 'MINE_EXPLODED' && !event.avoided) {
       this.blast(null, event.tileId);
-    } else if (pawn && ['BOARD_GOD_COLLECTED', 'STATUS_APPLIED', 'STATUS_CHANGED'].includes(event.type)) {
-      const type = event.godType || event.status;
-      const bad = ['MISFORTUNE', 'BAD', 'DEMON', 'GREAT_POOR', 'SMALL_POOR'].includes(type);
-      this.spiritBurst(pawn.position, !bad);
+    } else if (pawn && ['GOD_TRANSFORMED', 'STATUS_APPLIED', 'STATUS_CHANGED'].includes(event.type) && getGodRule(event.status)) {
+      this.spiritBurst(pawn.position, getGodRule(event.status).tone === 'gold');
     } else if (pawn && (event.type === 'OBSTACLE_CONSUMED' || event.hitEntityType === 'BARRIER' || (event.type === 'CARD_USED' && event.cardId === 'TURN_AROUND'))) {
       const turn = event.type === 'CARD_USED';
       this.roadCue(turn ? this.pawns.getPawnMesh(event.targetId) || pawn : pawn, turn, event.tileId);

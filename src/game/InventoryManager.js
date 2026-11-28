@@ -5,7 +5,24 @@ import { ITEMS } from './ContentRegistry.js';
 /** @typedef {{ cards: string[], items?: string[], cardPoints: number }} InventoryPlayer */
 
 export const CARD_CAPACITY = 8;
-export const ITEM_CAPACITY = 8;
+export const PER_ITEM_CAPACITY = 8;
+
+/** @param {{items?: string[]}} player @param {string} itemId */
+export function countItem(player, itemId) {
+  return (player.items || []).filter(id => id === itemId).length;
+}
+
+/** @param {{items?: string[]}} player @param {typeof ITEMS} [pool] */
+export function itemsWithSpace(player, pool = ITEMS) {
+  return pool.filter(item => countItem(player, item.id) < PER_ITEM_CAPACITY);
+}
+
+/** @param {{cards: string[]}} player @param {string} cardId */
+export function addCard(player, cardId) {
+  if (player.cards.length >= CARD_CAPACITY) return false;
+  player.cards.push(cardId);
+  return true;
+}
 
 export class InventoryManager {
   /** @param {string} itemId */
@@ -17,9 +34,15 @@ export class InventoryManager {
   addItem(player, itemId) {
     if (!this.getDefinition(itemId)) return { success: false, reason: '未知道具' };
     player.items ||= [];
-    if (player.items.length >= ITEM_CAPACITY) return { success: false, reason: '道具栏已满' };
+    if (countItem(player, itemId) >= PER_ITEM_CAPACITY) return { success: false, reason: '该道具已达持有上限' };
     player.items.push(itemId);
     return { success: true, itemId };
+  }
+
+  /** @param {InventoryPlayer} player @param {typeof ITEMS} pool @param {import('./SeededRandom.js').SeededRandom} rng */
+  grantRandomItem(player, pool, rng) {
+    const item = rng.pick(itemsWithSpace(player, pool));
+    return item && this.addItem(player, item.id).success ? item.id : null;
   }
 
   /** @param {InventoryPlayer} player @param {string} itemId */

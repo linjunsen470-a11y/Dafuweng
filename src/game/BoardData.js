@@ -61,7 +61,7 @@ export const BOARD_TILES = [
   { id: 3, type: TileType.PROPERTY, name: '绿洲 2号', group: 'GREEN', price: 1200, buildCost: 700, tolls: [180, 500, 1200, 2500, 5500] },
   { id: 4, type: TileType.CHANCE, name: '命运卡', icon: '❓', desc: '随机抽取命运幸运/惩罚事件' },
   { id: 5, type: TileType.PROPERTY, name: '绿洲 3号', group: 'GREEN', price: 1400, buildCost: 800, tolls: [200, 600, 1400, 2800, 6200] },
-  { id: 6, type: TileType.GOD_FORTUNE, name: '财神送福', icon: '🧙‍♂️', desc: '财神附体 3 回合，免过路费买地送房！' },
+  { id: 6, type: TileType.GOD_FORTUNE, name: '财神送福', icon: '🧙‍♂️', desc: '潮灯使相伴，租金七五折，命运现金奖励增加两成' },
   { id: 7, type: TileType.PROPERTY, name: '海滨 1号', group: 'BLUE', price: 1800, buildCost: 1000, tolls: [260, 800, 1800, 3600, 7800] },
   
   // Left Column (Indices 8..16) - Bottom to Top
@@ -69,15 +69,15 @@ export const BOARD_TILES = [
   { id: 9, type: TileType.PROPERTY, name: '海滨 2号', group: 'BLUE', price: 2000, buildCost: 1100, tolls: [300, 900, 2000, 4000, 8800] },
   { id: 10, type: TileType.STOCK, name: '证券交易所', icon: '📈', desc: '即刻开启股票大盘进行抄底与抛售' },
   { id: 11, type: TileType.PROPERTY, name: '海滨 3号', group: 'BLUE', price: 2200, buildCost: 1200, tolls: [340, 1000, 2200, 4500, 9800] },
-  { id: 12, type: TileType.BANK, name: '中央银行', icon: '🏦', desc: '结算 10% 利息分红奖金' },
+  { id: 12, type: TileType.BANK, name: '中央银行', icon: '🏦', desc: '营业日可办理存取款，月末存款结息 3%' },
   { id: 13, type: TileType.PROPERTY, name: '紫荆 1号', group: 'PURPLE', price: 2600, buildCost: 1500, tolls: [400, 1200, 2600, 5200, 11500] },
-  { id: 14, type: TileType.GOD_EARTH, name: '土地公降临', icon: '⛰️', desc: '土地公附体，强行占领所经土地！' },
+  { id: 14, type: TileType.GOD_EARTH, name: '土地公降临', icon: '⛰️', desc: '石印狸相伴，买地享六折' },
   { id: 15, type: TileType.PROPERTY, name: '紫荆 2号', group: 'PURPLE', price: 2800, buildCost: 1600, tolls: [450, 1350, 2800, 5800, 12800] },
 
   // Top Row (Indices 16..24) - Left to Right
   { id: 16, type: TileType.HOSPITAL, name: '圣玛丽医院', icon: '🏥', desc: '休养生息 1 回合' },
   { id: 17, type: TileType.PROPERTY, name: '紫荆 3号', group: 'PURPLE', price: 3000, buildCost: 1800, tolls: [500, 1500, 3000, 6500, 14200] },
-  { id: 18, type: TileType.GOD_MISFORTUNE, name: '穷神降临', icon: '👻', desc: '穷神附体 3 回合，过路费加倍加扣金币！' },
+  { id: 18, type: TileType.GOD_MISFORTUNE, name: '穷神降临', icon: '👻', desc: '逆潮影提高通行费用，期满化为雾蚀蛾' },
   { id: 19, type: TileType.PROPERTY, name: '金融 1号', group: 'GOLD', price: 3500, buildCost: 2000, tolls: [600, 1800, 3800, 8000, 17500] },
   { id: 20, type: TileType.CARD_SHOP, name: '高级卡片屋', icon: '🃏', desc: '免费获得 80 点卡片积分' },
   { id: 21, type: TileType.PROPERTY, name: '金融 2号', group: 'GOLD', price: 4000, buildCost: 2200, tolls: [700, 2100, 4400, 9500, 21000] },
@@ -87,9 +87,9 @@ export const BOARD_TILES = [
   // Right Column (Indices 24..31) - Top to Bottom
   { id: 24, type: TileType.BANK, name: '皇家金库', icon: '💰', desc: '额外奖励 $1,500 风险补助' },
   { id: 25, type: TileType.PROPERTY, name: '帝国中心 1号', group: 'GOLD', price: 5000, buildCost: 2800, tolls: [900, 2800, 6000, 13000, 28000] },
-  { id: 26, type: TileType.GOD_BAD, name: '衰神缠身', icon: '📉', desc: '衰神附体 3 回合，买地必失败，骰子步数减半！' },
+  { id: 26, type: TileType.GOD_BAD, name: '衰神缠身', icon: '📉', desc: '绊线偶暂缓购地与建设，移动步数减半' },
   { id: 27, type: TileType.PROPERTY, name: '帝国中心 2号', group: 'GOLD', price: 5500, buildCost: 3000, tolls: [1000, 3200, 7000, 15000, 32000] },
-  { id: 28, type: TileType.GOD_FORTUNE, name: '福神降临', icon: '🌟', desc: '福神附体，买地升级建房完全免费！' },
+  { id: 28, type: TileType.GOD_FORTUNE, name: '福神降临', icon: '🌟', desc: '织彩雀相伴，买地和升级七折' },
   { id: 29, type: TileType.PROPERTY, name: '帝国中心 3号', group: 'GOLD', price: 6000, buildCost: 3500, tolls: [1200, 3800, 8500, 18000, 38000] },
   { id: 30, type: TileType.STOCK, name: '证券交易所', icon: '📈', desc: '即刻开启股票大盘进行抄底与抛售' },
   { id: 31, type: TileType.CARD_SHOP, name: '精品卡卡屋', icon: '🃏', desc: '免费获得 60 点卡片积分' }
@@ -142,7 +142,7 @@ export const PLAYER_PROFILES = [
     color: '#2ed573',
     colorHex: 0x2ed573,
     skillName: '石油大亨',
-    skillDesc: '开局额外获得 $3,000、80 点券和购地卡；大型策略卡点数减半，神仙附体持续回合数+1。'
+    skillDesc: '开局额外获得 $3,000、80 点券和购地卡；大型策略卡点数减半，善意精灵的附身延长一天。'
   },
   {
     id: 4,
@@ -214,7 +214,7 @@ export const PLAYER_PROFILES = [
     color: '#ff7979',
     colorHex: 0xff7979,
     skillName: '甜心庇佑',
-    skillDesc: '遭遇负面神明与异常状态时，持续回合减半。'
+    skillDesc: '遭遇负面神明与异常状态时，持续时间减半。'
   },
   {
     id: 10,
