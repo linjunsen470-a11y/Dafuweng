@@ -47,6 +47,25 @@ export class MapRuntime {
     return path;
   }
 
+  getAreaTiles(centerTileId, radius) {
+    const visited = new Set([Number(centerTileId)]);
+    let frontier = [Number(centerTileId)];
+    for (let distance = 0; distance < radius; distance++) {
+      const next = [];
+      frontier.forEach(tileId => {
+        [1, -1].forEach(direction => {
+          this.getNextOptions(tileId, direction).forEach(neighbor => {
+            if (visited.has(neighbor)) return;
+            visited.add(neighbor);
+            next.push(neighbor);
+          });
+        });
+      });
+      frontier = next;
+    }
+    return [...visited];
+  }
+
   getReachable(startId, maxSteps, directions = [1]) {
     const found = new Map();
     const queue = directions.map(direction => ({ id: startId, distance: 0, direction }));

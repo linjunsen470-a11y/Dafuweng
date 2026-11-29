@@ -91,6 +91,7 @@ export function validateCommand(state, player, command) {
     return { success: false, reason: '当前不能传送' };
   }
   if (LANDING_COMMANDS.has(type)) {
+    if (player.hospitalTurns > 0) return { success: false, reason: '入院后跳过本次落地行动' };
     if (state.phase !== 'LANDING_ACTION') return { success: false, reason: '当前不在落地结算阶段' };
     if (Number(command.payload?.tileId) !== player.currentTile) {
       return { success: false, reason: '只能结算玩家当前所在位置' };

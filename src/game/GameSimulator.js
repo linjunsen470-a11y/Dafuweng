@@ -54,15 +54,6 @@ export class GameSimulator {
     const player = this.state.getCurrentPlayer();
     if (!player || player.isBankrupt) return;
 
-    const purchaseDecision = player.isSleepwalkingThisTurn ? null : AIPlayer.decideCardPurchase(player, this.engine);
-    if (purchaseDecision) {
-      this.engine.execute({
-        type: 'BUY_CARD',
-        playerId: player.id,
-        payload: { cardId: purchaseDecision.cardId }
-      });
-    }
-
     const itemToBuy = player.isSleepwalkingThisTurn ? null : AIPlayer.decideItemPurchase(player, this.engine);
     if (itemToBuy) this.engine.execute({ type: 'BUY_ITEM', playerId: player.id, payload: { itemId: itemToBuy } });
 
@@ -74,6 +65,16 @@ export class GameSimulator {
       forcedSteps = used.followUp?.mode === 'ROLL' ? used.followUp.steps : null;
       teleportTile = used.followUp?.mode === 'TELEPORT' ? used.followUp.tileId : null;
     }
+    if (player.hospitalTurns) return;
+    const purchaseDecision = player.isSleepwalkingThisTurn ? null : AIPlayer.decideCardPurchase(player, this.engine);
+    if (purchaseDecision) {
+      this.engine.execute({
+        type: 'BUY_CARD',
+        playerId: player.id,
+        payload: { cardId: purchaseDecision.cardId }
+      });
+    }
+
     const cardDecision = player.isSleepwalkingThisTurn ? null : AIPlayer.decideCardUsage(player, this.state, this.engine);
     if (cardDecision && forcedSteps === null && teleportTile === null) {
       const used = this.engine.execute({
@@ -89,6 +90,7 @@ export class GameSimulator {
       teleportTile = used.followUp?.mode === 'TELEPORT' ? used.followUp.tileId : null;
     }
 
+    if (player.hospitalTurns) return;
     const stockDecision = player.isSleepwalkingThisTurn || isRestDay(this.state) ? null : AIPlayer.decideStockAction(player, this.state.stockMarket);
     if (stockDecision?.action === 'BUY') {
       this.engine.execute({ type: 'BUY_STOCK', playerId: player.id, payload: stockDecision });
@@ -131,7 +133,7 @@ export class GameSimulator {
         if (!moved.success) break;
       }
     }
-    this.resolveArrival(player);
+    if (!player.hospitalTurns) this.resolveArrival(player);
   }
 
   resolveArrival(player) {

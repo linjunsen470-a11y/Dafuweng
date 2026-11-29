@@ -111,13 +111,23 @@ export function describePresentationEvent(event, state) {
       toast('🏥', '住院疗养', `${current?.name || '玩家'} 暂停 ${current?.hospitalTurns ?? event.duration ?? 1} 次行动，之后从当前格继续`, 'danger', true);
       break;
     case 'ROAD_ENTITY_CHANGED':
-      if (event.entity?.type === 'BARRIER' && !event.removed) {
+      if (event.removed && event.hitEntityType === 'BARRIER') {
+        toast('🚧', '路障截停', `${current?.name || '玩家'} 在${tile?.name || '路上'}提前结束移动`, 'danger');
+      } else if (event.entity?.type === 'BARRIER' && !event.removed) {
         const road = state.getTile?.(event.entity.tileId);
         toast('🚧', '路障已设置', `${road?.name || `${event.entity.tileId}号格`} · 首位进入者会被截停，自己也会触发；触发后移除`, 'gold', true);
       }
       break;
+    case 'OBSTACLE_CONSUMED':
+      toast('🚧', '路障截停', `${current?.name || '玩家'} 在${tile?.name || '路上'}提前结束移动`, 'danger');
+      break;
+    case 'CLINIC_PICKUP':
+    case 'HOSPITAL_STAY_EXTENDED':
+      toast('🏥', event.type === 'CLINIC_PICKUP' ? '送医' : '延长疗养',
+        `${current?.name || '玩家'} · ${event.cause} · 暂停 ${event.duration} 次行动，出院后从${tile?.name || '原格'}继续`, 'danger', true);
+      break;
     case 'MINE_EXPLODED':
-      toast(event.type === 'MINE_EXPLODED' ? '💣' : '🏥', event.type === 'MINE_EXPLODED' ? '地雷爆炸' : '住院疗养', `${current?.name || '玩家'} 暂时无法行动`, 'danger');
+      toast('💣', '地雷爆炸', `${current?.name || '玩家'} ${event.avoided ? '避开了伤害' : '触发地雷'}`, 'danger');
       break;
     case 'MONSTER_ATTACK':
       toast('👾', '怪兽发动袭击', `${state.getTile?.(event.targetTileId)?.name || '一处地产'} 的建筑被摧毁`, 'danger');
@@ -349,7 +359,7 @@ export class PresentationUI {
     }, delay);
   }
 
-  async showDice({ player, dice = [], steps = 0, bonusSteps = 0, speed = 1 }) {
+  async showDice({ player, dice = [], steps = 0, bonusSteps = 0, source = 'DICE', speed = 1 }) {
     if (!this.diceHost) return;
     this.bannerToken++;
     if (this.turnTimer) clearTimeout(this.turnTimer);
@@ -369,7 +379,7 @@ export class PresentationUI {
     });
     const total = document.createElement('div');
     total.className = 'presentation-dice-total';
-    total.innerHTML = `<span>前进</span><strong>${steps}</strong><span>步${bonusSteps ? ` · 奖励 +${bonusSteps}` : ''}</span>`;
+    total.innerHTML = `<span>${source === 'DICE' ? '前进' : '遥控'}</span><strong>${steps}</strong><span>步${bonusSteps ? ` · 奖励 +${bonusSteps}` : ''}</span>`;
     result.append(diceRow, total);
     this.diceHost.appendChild(result);
     void result.offsetWidth;
@@ -409,7 +419,7 @@ export class PresentationUI {
     }, duration);
   }
 
-  showMoveProgress({ player, current, total, tile }) {
+  showMoveProgress({ player, current, total, remaining = total - current, tile }) {
     if (!this.moveHost || !player) return;
     let panel = this.moveHost.querySelector('.presentation-move-progress');
     if (!panel) {
@@ -422,9 +432,9 @@ export class PresentationUI {
       panel.classList.add('is-visible');
     }
     panel.style.setProperty('--player-color', player.color || '#67e8f9');
-    const left=Math.max(0,total-current);
+    const left = Math.max(0, remaining);
     panel.querySelector('strong').textContent=String(left);
-    panel.querySelector('.move-progress-label').textContent=left?'剩余步数':'到达';
+    panel.querySelector('.move-progress-label').textContent = left ? '剩余步数' : current < total ? '提前停下' : '到达';
     panel.querySelector('i').style.width = `${Math.min(100, Math.max(0, current / Math.max(1, total) * 100))}%`;
     panel.querySelector('small').textContent = tile?.name ? `${tile.name}` : `${player.name} 正在移动`;
   }

@@ -4,7 +4,7 @@ import { bindModelLoading } from './ui/ModelLoadingUI.js';
 import { BoardEffects } from './engine/BoardEffects.js';
 import { createItemPresentation } from './game/CardPresentation.js';
 import { boardRouteChoices } from './ui/BoardRouteChoices.js';
-import {clinicRoute,showClinicPickup} from './engine/ClinicPickup.js';
+import { ClinicTransport } from './engine/ClinicTransport.js';
 import { bindBoardHover } from './ui/BoardHover.js';
 import { cardManager } from './game/CardManager.js';
 import { BoardTargetPicker } from './ui/BoardTargetPicker.js';
@@ -64,6 +64,10 @@ class GameController {
     this.boardBuilder = new BoardBuilder(this.scene3D);
     this.pawnManager = new PawnManager(this.scene3D, this.boardBuilder);
     this.boardEffects = new BoardEffects(this.scene3D, this.boardBuilder, this.pawnManager, this.gameState);
+    this.clinicTransport = new ClinicTransport(this.scene3D, this.boardBuilder, this.pawnManager, this.gameState, () => {
+      const current = this.gameState.getCurrentPlayer();
+      if (current) this.showPlayerStreet(this.pawnManager.pawns[current.id]?.currentTile ?? current.currentTile, true);
+    });
     this.dice3D = new Dice3D(this.scene3D);
 
     this.uiRenderer = new UIRenderer(this.gameState);
@@ -73,7 +77,10 @@ class GameController {
     this.marketUI = null;
     this.modeUI = null;
     this.dialogUI = new DialogUI(this.audioManager);
-    this.minimapUI = new MinimapUI(this.scene3D, this.gameState);
+    this.minimapUI = new MinimapUI(this.scene3D, this.gameState, player => {
+      const pawn = this.pawnManager.pawns[player.id];
+      return pawn?.inAmbulance ? null : pawn?.currentTile ?? player.currentTile;
+    });
     this.modalCoordinator = new ModalCoordinator();
     this.boardPicker = new BoardTargetPicker(this.scene3D, this.boardBuilder, this.pawnManager);
     this.mapInspector = new MapInspector(this.scene3D, this.boardBuilder, this.gameState, this.gameEngine, this.pawnManager);
@@ -107,7 +114,7 @@ class GameController {
       entry => entry.kind === 'ITEM' ? this.handleItemUsage(entry.definition.id) : this.handleCardUsage(entry.definition.id, entry.index));
     this.uiRenderer.bindActions(id => {
       const pawn = this.pawnManager.getPawnMesh(id);
-      if (!pawn || this.boardPicker.cancel || this.modalCoordinator.active) return;
+      if (!pawn?.visible || this.pendingPickup || this.boardPicker.cancel || this.modalCoordinator.active) return;
       this.scene3D.stopFollowing({ settle: false });
       this.scene3D.focusOnPosition(pawn.position);
     });
@@ -177,26 +184,13 @@ class GameController {
     document.documentElement.classList.toggle('skip-ai-motion', Boolean(this.skipAIAnimations));
     this.boardEffects.present(event);
     if (!this.skipAIAnimations && !this.presentationUI.isReducedMotion()) this.pawnManager.reactToEvent({ playerId:this.gameState.currentPlayerIndex, ...event });
-    if(event.type==='CLINIC_PICKUP' && !this.skipAIAnimations) {
-      this.audioManager.playBoardCue('clinic');
-      if (!this.presentationUI.isReducedMotion()) {
-        const path = clinicRoute(this.gameState,event.tileId);
-        const points = path.map(id=>this.boardBuilder.tilePositions[id]);
-        const entrance = this.boardBuilder.specialTileMeshes.get(path.at(-1));
-        if (entrance && points.length) {
-          const curb = points.at(-1).clone().lerp(entrance.position,.48);
-          curb.y = points.at(-1).y;
-          points.push(curb);
-        }
-        const pawn = this.pawnManager.pawns[event.playerId];
-        const pickup = Promise.resolve(this.pendingPickup).then(()=>
-          showClinicPickup(this.scene3D,pawn,points,()=>{ const current=this.gameState.getCurrentPlayer(); if (current) this.showPlayerStreet(current.currentTile,true); }));
-        this.pendingPickup = pickup;
-        pickup.finally(()=>{ if (this.pendingPickup===pickup) this.pendingPickup=null; });
-      }
+    if (event.type === 'CLINIC_PICKUP') {
+      if (!this.skipAIAnimations) this.audioManager.playBoardCue('clinic');
+      this.clinicTransport.enqueue(event);
     }
     if (event.type === 'POSITIONS_SWAPPED' || (event.type === 'INVENTORY_CHANGED' && event.itemId === 'TIME_MACHINE')) {
       this.pawnManager.syncFromGameState(this.gameState);
+      this.clinicTransport.sync();
     } else if (event.type === 'OBSTACLE_CHANGED') {
       this.boardBuilder.setObstacleMesh(event.tileId, event.active);
     } else if (event.type === 'OBSTACLE_CONSUMED') {
@@ -266,6 +260,7 @@ class GameController {
   }
 
   syncBoardAssets(force = false) {
+    this.clinicTransport.sync();
     this.syncRouteMarkings();
     this.pawnManager.syncVehicles(this.gameState.players);
     const activeRoadTiles = new Set(this.gameState.roadEntities.filter(entity => entity.data?.attachedPlayerId == null).map(entity => entity.tileId));
@@ -327,6 +322,7 @@ class GameController {
     });
 
     const mode = document.getElementById('game-mode').value;
+    this.clinicTransport.clear();
     this.boardEffects.clear();
     this.gameState.setupGame(playerConfigs, this.selectedInitialCash, {
       maxRounds: mode === 'QUICK' ? 24 : mode === 'HEAT' ? 30 : 40,
@@ -359,6 +355,7 @@ class GameController {
     this.isProcessingAction = false;
     this.presentationUI.clear();
     document.querySelectorAll('.modal').forEach(modal => modal.classList.add('hidden'));
+    this.clinicTransport.clear();
     this.pawnManager.clearPawns();
     this.boardEffects.clear();
     this.gameState.setupGame(config.playerConfigs, config.initialCash, config.options);
@@ -556,7 +553,7 @@ class GameController {
   }
 
   showPauseMenu() {
-    if (this.isProcessingAction || this.gameState.phase === GamePhase.GAME_OVER) return;
+    if (this.pendingPickup || this.isProcessingAction || this.gameState.phase === GamePhase.GAME_OVER) return;
     const paused = this.gameEngine.execute({ type: 'PAUSE_GAME', playerId: this.gameState.currentPlayerIndex });
     if (!paused.success) return;
     document.getElementById('modal-pause').classList.remove('hidden');
@@ -567,6 +564,7 @@ class GameController {
     this.gameEngine.execute({ type: 'RESUME_GAME', playerId: this.gameState.currentPlayerIndex });
     document.getElementById('modal-pause').classList.add('hidden');
     this.uiRenderer.renderHUD();
+    if (this.gameState.phase === GamePhase.LANDING_ACTION && this.gameState.getCurrentPlayer()?.hospitalTurns) this.finishTurn();
   }
 
   renderSaveSlots() {
@@ -623,6 +621,7 @@ class GameController {
   returnToMenu() {
     if (this.gameState.players.length && this.gameState.phase !== GamePhase.GAME_OVER
       && !window.confirm('当前对局会保留最近的自动存档，确定返回主菜单吗？')) return;
+    this.clinicTransport.clear();
     this.boardEffects.clear();
     this.passingBankPill.hide();
     this.aiSkipSpeechUI.clear();
@@ -657,6 +656,7 @@ class GameController {
     this.aiSkipSpeechUI.clear();
     this.bankUI.close();
     this.presentationUI.clear();
+    this.clinicTransport.clear();
     this.boardEffects.clear();
     this.gameEngine.restore(snapshot);
     this.boardBuilder.applyMapDefinition(this.gameState.mapDefinition);
@@ -682,7 +682,9 @@ class GameController {
     this.uiRenderer.renderHUD();
     this.showPlayerStreet(this.gameState.getCurrentPlayer().currentTile);
     this.presentationUI.scheduleTurn(this.gameState.getCurrentPlayer(), this.gameState.round, 220, this.gameState);
-    this.checkAITurn();
+    if (this.gameState.phase === GamePhase.LANDING_ACTION && this.gameState.getCurrentPlayer()?.hospitalTurns) {
+      void this.finishTurn();
+    } else this.checkAITurn();
   }
 
   bindKeyboardAndCanvasClick() {
@@ -756,6 +758,7 @@ class GameController {
     }
   }
 
+  get pendingPickup() { return this.clinicTransport.pending; }
   get skipAIAnimations() { return this.gameState.getCurrentPlayer()?.isAI && this.aiPace === 'skip'; }
   get actionSpeed() {
     if (!this.gameState.getCurrentPlayer()?.isAI) return this.humanSpeed;
@@ -776,6 +779,7 @@ class GameController {
     const itemDecision = AIPlayer.decideItemUsage(aiPlayer, this.gameState, this.gameEngine);
     if (itemDecision) {
       const used = await this.handleItemUsage(itemDecision.itemId, itemDecision.targetId ?? null, itemDecision.value ?? null);
+      if (aiPlayer.hospitalTurns || this.gameState.getCurrentPlayer() !== aiPlayer) return;
       if (used?.followUp?.mode === 'ROLL' || used?.followUp?.mode === 'TELEPORT') return;
     }
 
@@ -796,12 +800,12 @@ class GameController {
         playerId: aiPlayer.id,
         payload: { cardId: cardDecision.cardId, value: cardDecision.diceVal }
       });
-      if (result.success) await this.doRollDice(result.followUp.steps);
+      if (result.success) await this.doRollDice(result.followUp);
       return;
     }
     if (cardDecision) {
       await this.handleCardUsage(cardDecision.cardId, aiPlayer.cards.indexOf(cardDecision.cardId), cardDecision.targetId ?? null);
-      if (cardDecision.cardId === 'TELEPORT') return;
+      if (aiPlayer.hospitalTurns || this.gameState.getCurrentPlayer() !== aiPlayer || cardDecision.cardId === 'TELEPORT') return;
       if (!this.skipAIAnimations && !this.presentationUI.isReducedMotion()) {
         await new Promise(resolve => setTimeout(resolve, Math.round(520 / this.actionSpeed)));
         if (this.gameState.getCurrentPlayer() !== aiPlayer) return;
@@ -841,24 +845,18 @@ class GameController {
     await this.doRollDice();
   }
 
-  async doRollDice(specifiedDiceVal = null) {
-    const specifiedRollReady = specifiedDiceVal !== null && this.gameState.phase === GamePhase.ROLLING;
-    if (this.gameState.phase !== GamePhase.WAITING_FOR_ROLL && !specifiedRollReady) return;
-    this.isProcessingAction = true;
+  async doRollDice(guided = null) {
     const curPlayer = this.gameState.getCurrentPlayer();
-    let diceVal = specifiedDiceVal;
-    let dice = specifiedDiceVal ? [specifiedDiceVal] : null;
-    let bonusSteps = 0;
-    if (!diceVal) {
-      const roll = this.gameEngine.execute({ type: 'ROLL_DICE', playerId: curPlayer.id });
-      if (!roll.success) {
-        this.isProcessingAction = false;
-        return;
-      }
-      diceVal = roll.steps;
-      dice = roll.dice;
-      bonusSteps = roll.bonusSteps || 0;
+    if (this.pendingPickup) await this.pendingPickup;
+    if (this.gameState.getCurrentPlayer() !== curPlayer) return;
+    if (this.gameState.phase !== (guided ? GamePhase.ROLLING : GamePhase.WAITING_FOR_ROLL)) return;
+    this.isProcessingAction = true;
+    const roll = guided || this.gameEngine.execute({ type: 'ROLL_DICE', playerId: curPlayer.id });
+    if (roll.success === false) {
+      this.isProcessingAction = false;
+      return;
     }
+    const { steps: diceVal, dice, bonusSteps = 0, source = 'DICE' } = roll;
     this.uiRenderer.renderHUD();
     this.audioManager.playDiceRoll();
 
@@ -871,24 +869,24 @@ class GameController {
     if (!this.skipAIAnimations) {
       // The corner receipt remains readable as the pawn starts walking.
       const receipt = this.presentationUI.showDice({
-        player: curPlayer, dice, steps: diceVal, bonusSteps, speed: this.actionSpeed
+        player: curPlayer, dice, steps: diceVal, bonusSteps, source, speed: this.actionSpeed
       });
       if (this.presentationUI.isReducedMotion()) await receipt;
     }
 
     if (this.gameState.getCurrentPlayer() !== curPlayer) return;
-    const diceDetail = dice.length > 1 ? `（${dice.join(' + ')}）` : '';
-    this.gameState.addLog(`🎲 ${curPlayer.name} 掷出了 ${diceVal} 点${diceDetail}！`, 'gold');
+    const verb = guided ? '指定了' : '掷出了';
+    this.gameState.addLog(`🎲 ${curPlayer.name} ${verb} ${dice.join(' + ')} 点，计划前进 ${diceVal} 步。`, 'gold');
 
-    await this.doMovePlayer(diceVal);
+    await this.doMovePlayer(diceVal, source);
   }
 
-  async doMovePlayer(steps) {
+  async doMovePlayer(steps, source = 'DICE') {
     const curPlayer = this.gameState.getCurrentPlayer();
     const started = this.gameEngine.execute({
       type: 'BEGIN_MOVE',
       playerId: curPlayer.id,
-      payload: { steps, source: 'DICE' }
+      payload: { steps, source }
     });
     if (!started.success) return;
 
@@ -922,7 +920,7 @@ class GameController {
       if (!curPlayer.isAI && !isRestDay(this.gameState) && result.remainingSteps > 0 && this.gameState.getTile(result.tileId)?.type === TileType.BANK) {
         this.passingBankPill.show(curPlayer.name, () => this.handleBankVisit(curPlayer, result.tileId, true));
       }
-      await this.pawnManager.animatePlayerStep(curPlayer.id, result.tileId, this.skipAIAnimations ? 0 : Math.round(220 / this.actionSpeed));
+      if (!curPlayer.hospitalTurns) await this.pawnManager.animatePlayerStep(curPlayer.id, result.tileId, this.skipAIAnimations ? 0 : Math.round(220 / this.actionSpeed));
       if (this.gameState.getCurrentPlayer() !== curPlayer) return;
       completedSteps++;
       if(!this.skipAIAnimations) this.audioManager.playBoardCue(curPlayer.vehicle==='WALK'?'step':'motor');
@@ -930,6 +928,7 @@ class GameController {
         player: curPlayer,
         current: completedSteps,
         total: steps,
+        remaining: result.remainingSteps,
         tile: this.gameState.getTile(result.tileId)
       });
       if (result.events.some(event => event.type === 'START_BONUS_GRANTED')) this.audioManager.playCoinSound();
@@ -945,6 +944,7 @@ class GameController {
     }
     this.presentationUI.endMove();
     this.scene3D.stopFollowing();
+    if (curPlayer.hospitalTurns) return this.finishTurn();
     if (!this.skipAIAnimations) this.pawnManager.celebrateLanding(curPlayer.id, completedSteps >= 8 ? 1.35 : 1);
     if (!reducedMotion) this.scene3D.shakeCamera(completedSteps >= 8 ? 0.42 : 0.24, 230);
 
@@ -1268,10 +1268,6 @@ class GameController {
       this.uiRenderer.renderHUD();
       return result;
     }
-    if (result.type === 'BLAST_RESOLVED' && !this.skipAIAnimations) {
-      this.boardEffects.blast(this.pawnManager.getPawnMesh(player.id)?.position, result.centerTileId, result.destructive);
-      this.audioManager.playSceneSound('missile');
-    }
     const item = this.gameState.inventoryManager.getDefinition(itemId);
     void this.presentationUI.showImpact({ title: item.name, icon: item.icon, eyebrow: '道具发动',
       detail: player.name, artClass: 'card-art-item', cardImg: createItemPresentation(item).cardImg });
@@ -1279,8 +1275,12 @@ class GameController {
     this.audioManager.playCardSpell();
     this.syncBoardAssets(true);
     this.uiRenderer.renderHUD();
+    if (player.hospitalTurns) {
+      await this.finishTurn();
+      return result;
+    }
     if (result.followUp?.mode === 'ROLL') {
-      await this.doRollDice(result.followUp.steps);
+      await this.doRollDice(result.followUp);
     } else if (result.followUp?.mode === 'TELEPORT') {
       const moved = this.gameEngine.execute({ type: 'TELEPORT_PLAYER', playerId: player.id, payload: { tileId: result.followUp.tileId } });
       if (moved.success) {
@@ -1288,6 +1288,7 @@ class GameController {
         await this.handleTileArrival(moved.tileId);
       }
     }
+    if (this.pendingPickup) await this.pendingPickup;
     return result;
   }
 
@@ -1328,8 +1329,9 @@ class GameController {
         market.show();
         market.showPriceMove(cardId);
       }
+      if (curPlayer.hospitalTurns) return this.finishTurn();
       if (result.followUp?.mode === 'ROLL') {
-        await this.doRollDice(result.followUp.steps);
+        await this.doRollDice(result.followUp);
       } else if (result.followUp?.mode === 'TELEPORT') {
         const moved = this.gameEngine.execute({
           type: 'TELEPORT_PLAYER',
@@ -1350,9 +1352,11 @@ class GameController {
       return;
     }
     await activate(cardId === 'REMOTE_DICE' ? targetOverride : null);
+    if (this.pendingPickup) await this.pendingPickup;
   }
 
   async finishTurn() {
+    this.isProcessingAction = true;
     this.passingBankPill.hide();
     if (this.pendingPickup) {
       const player = this.gameState.getCurrentPlayer();
@@ -1375,6 +1379,7 @@ class GameController {
         type: 'END_TURN',
         playerId: this.gameState.currentPlayerIndex
       }).transition;
+      if (!transition) return;
       this.syncBoardAssets();
       this.gameState.players.forEach(player => {
         this.pawnManager.updateGodAura(player.id, player.godType);
@@ -1382,8 +1387,12 @@ class GameController {
       });
       this.gameEngine.autoSave();
       this.uiRenderer.renderHUD();
+      const next = this.gameState.getCurrentPlayer();
+      if (this.pendingPickup) await this.pendingPickup;
+      if (this.gameState.getCurrentPlayer() !== next) return;
       if (transition?.skipped?.length) {
         await this.aiSkipSpeechUI.showSkippedTurns(transition.skipped, this.gameState, this.actionSpeed);
+        if (this.gameState.getCurrentPlayer() !== next) return;
       }
       if (transition?.gameOver && this.gameState.winner) {
         this.dialogUI.showVictory(this.gameState.winner, () => this.restartMatch(), this.gameState, () => this.returnToMenu());

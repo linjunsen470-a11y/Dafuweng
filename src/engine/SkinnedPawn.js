@@ -29,7 +29,7 @@ export async function attachSkinnedPawn(pawn,profileId) {
 export function animateSkin(pawn,reduced) {
   const skin=pawn.skin;
   if (!skin) return;
-  const name=skin.reaction || (pawn.ride?'Ride':pawn.mesh.userData.isMoving?'Walk':'Idle');
+  const name=pawn.inAmbulance ? 'Ride' : skin.reaction || (pawn.ride?'Ride':pawn.mesh.userData.isMoving?'Walk':'Idle');
   const action=skin.actions.get(name);
   if (name!==skin.name) {
     const blend = name === 'Walk' ? .04 : .10;

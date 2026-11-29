@@ -1,3 +1,4 @@
+import { admitToHospital } from './HospitalRules.js';
 import { isRestDay } from './CalendarRules.js';
 import { quotePropertyAction, quoteRentPayment } from './PropertyRules.js';
 import { CardRules } from './CardRules.js';
@@ -72,27 +73,12 @@ export class GameEngine {
     }
     const duration = this.getNegativeDuration(recipient, turns);
     if (kind === 'JAIL') recipient.jailTurns = Math.max(recipient.jailTurns || 0, duration);
-    else recipient.hospitalTurns = Math.max(recipient.hospitalTurns || 0, duration);
+    else admitToHospital(this.state, recipient, duration, source);
     return { recipient, avoided: false, turns: duration };
   }
 
   getAreaTiles(centerTileId, radius) {
-    const visited = new Set([Number(centerTileId)]);
-    let frontier = [Number(centerTileId)];
-    for (let distance = 0; distance < radius; distance++) {
-      const next = [];
-      frontier.forEach(tileId => {
-        [1, -1].forEach(direction => {
-          this.state.mapRuntime.getNextOptions(tileId, direction).forEach(neighbor => {
-            if (visited.has(neighbor)) return;
-            visited.add(neighbor);
-            next.push(neighbor);
-          });
-        });
-      });
-      frontier = next;
-    }
-    return [...visited];
+    return this.state.mapRuntime.getAreaTiles(centerTileId, radius);
   }
 
   getLegalActions(playerId = this.state.currentPlayerIndex) {
@@ -155,7 +141,6 @@ export class GameEngine {
     if (rejected) return { ...rejected, events: [] };
 
     const cashBefore = player.cash;
-    const hospitalBefore=this.state.players.map(p=>p.hospitalTurns || 0);
     let result;
     switch (command.type) {
       case 'PURCHASE_PROPERTY':
@@ -282,8 +267,7 @@ export class GameEngine {
         if (this.state.pendingMove || this.state.pendingDebt) result = { success: false, reason: '仍有待完成操作' };
         else {
           const transition = this.state.nextTurn();
-          const domainEvents = this.state.pendingDomainEvents.splice(0);
-          result = { success: true, type: 'TURN_CHANGED', transition, events: [{ type: 'TURN_CHANGED', transition }, ...domainEvents] };
+          result = { success: true, type: 'TURN_CHANGED', transition };
         }
         break;
       default:
@@ -291,10 +275,9 @@ export class GameEngine {
     }
 
     const events = result.events || (result.type ? [{ type: result.type, ...result }] : []);
-    const questEvents = events.flatMap(event => advanceQuestsForEvent(this.state, event, player.id));
-    const pickups=this.state.players.filter(p=>p.hospitalTurns>hospitalBefore[p.id])
-      .map(p=>({type:'CLINIC_PICKUP',playerId:p.id,tileId:p.currentTile}));
-    const allEvents = [...events, ...questEvents,...pickups];
+    const domainEvents = [...events, ...this.state.pendingDomainEvents.splice(0)];
+    const questEvents = domainEvents.flatMap(event => advanceQuestsForEvent(this.state, event, player.id));
+    const allEvents = [...domainEvents, ...questEvents];
     recordMatchCommand(this.state.matchStatistics, { playerId: player.id, commandType: command.type, result, cashBefore, cashAfter: player.cash, round: this.state.round });
     recordMatchEvents(this.state.matchStatistics, allEvents, this.state.round);
     this.emitAll(allEvents);
@@ -327,6 +310,12 @@ export class GameEngine {
     }
     this.state.phase = 'ROLLING';
     return { success: true, type: 'DICE_ROLLED', playerId: player.id, dice, steps, bonusSteps };
+  }
+
+  guidedRoll(player, face, source) {
+    this.state.phase = 'ROLLING';
+    const steps = player.moveLimitThisTurn === 1 ? 1 : spiritRollSteps(player, face);
+    return { type: 'MOVE_REQUESTED', mode: 'ROLL', source, dice: [face], steps };
   }
 
   selectDiceCount(player, count) {
@@ -398,6 +387,7 @@ export class GameEngine {
       } else {
         property.hasObstacle = false;
         pending.remainingSteps = 0;
+        this.state.addLog(`🚧 ${player.name} 被【${this.state.getTile(selected).name}】的路障截停，本趟实际移动 ${player.tripSteps} 步。`);
         events.push({ type: 'OBSTACLE_CONSUMED', playerId: player.id, tileId: selected });
       }
     }
@@ -413,7 +403,6 @@ export class GameEngine {
       confinement.recipient.vehicle = 'WALK';
       confinement.recipient.fuelBoostTurns = 0;
       events.push({ type: 'MINE_EXPLODED', playerId: confinement.recipient.id, tileId: selected, avoided: confinement.avoided });
-      if (!confinement.avoided) this.state.addLog(`💣 轰！${confinement.recipient.name} 被地雷炸伤，住院 ${confinement.turns} 回合！`, 'danger');
     }
 
     const roadEntity = this.state.roadEntities.find(entity => entity.tileId === selected && entity.data?.attachedPlayerId == null);
@@ -451,6 +440,7 @@ export class GameEngine {
       events.push({ type: 'ROAD_ENTITY_CHANGED', entityId: entity.id, tileId: entity.tileId, removed: true, hitEntityType: entity.type, playerId: player.id });
     };
     if (entity.type === 'BARRIER') {
+      this.state.addLog(`🚧 ${player.name} 被【${this.state.getTile(entity.tileId).name}】的路障截停，本趟实际移动 ${player.tripSteps} 步。`);
       pending.remainingSteps = 0;
       remove();
     } else if (entity.type === 'MINE') {
@@ -458,7 +448,7 @@ export class GameEngine {
       player.vehicle = 'WALK';
       player.fuelBoostTurns = 0;
       const confinement = this.applyConfinement(player, 'HOSPITAL', 3, '道路地雷');
-      events.push({ type: 'MINE_EXPLODED', playerId: confinement.recipient.id, tileId: entity.tileId });
+      events.push({ type: 'MINE_EXPLODED', playerId: confinement.recipient.id, tileId: entity.tileId, avoided: confinement.avoided });
       remove();
     } else if (entity.type === 'TIME_BOMB') {
       entity.data = { ...(entity.data || {}), attachedPlayerId: player.id };
@@ -1002,8 +992,7 @@ export class GameEngine {
       return { type: confinement.avoided ? 'NEGATIVE_BLOCKED' : 'JAILED', playerId: confinement.recipient.id, duration: confinement.turns };
     }
     if (tile.type === TileType.HOSPITAL) {
-      const confinement = this.applyConfinement(player, 'HOSPITAL', 1, '住院惩罚');
-      if (!confinement.avoided) this.state.addLog(`🏥 ${confinement.recipient.name} 入院疗养，暂停行动 ${confinement.turns} 回合！`, 'danger');
+      const confinement = this.applyConfinement(player, 'HOSPITAL', 1, `到访${tile.name}`);
       return { type: confinement.avoided ? 'NEGATIVE_BLOCKED' : 'HOSPITALIZED', playerId: confinement.recipient.id, duration: confinement.turns };
     }
     if (tile.type === TileType.CHANCE) {
@@ -1224,7 +1213,7 @@ export class GameEngine {
       else if (effectId === 'GAIN_CARD') addCard(target, this.state.rng.pick(cardManager.getAllCards()).id);
       else if (effectId === 'GAIN_ITEM') this.state.inventoryManager.grantRandomItem(target, ITEMS, this.state.rng);
       else if (effectId === 'STOP_ONE') target.hibernateTurns = Math.max(target.hibernateTurns, 1);
-      else if (effectId === 'HOSPITAL') this.applyConfinement(target, 'HOSPITAL', 3, '魔法屋');
+      else if (effectId === 'HOSPITAL') this.applyConfinement(target, 'HOSPITAL', 3, `${player.name} 的魔法屋体检`);
       else if (effectId === 'TURN_AROUND') target.direction *= -1;
       else if (effectId === 'PROPERTY_BOOM') {
         this.state.propertyManager.properties.forEach((property, tileId) => {
@@ -1358,8 +1347,11 @@ export class GameEngine {
   }
 
   useItem(player, itemId, targetId = null, value = null) {
-    const item = this.state.inventoryManager.getDefinition(itemId);
-    if (!item || !player.items?.includes(itemId)) return { success: false, reason: '道具不存在' };
+    const action = this.getItemAction(player, itemId);
+    if (!action.enabled) return { success: false, reason: action.reason };
+    if (action.targets.length && !action.targets.some(target => String(target.id) === String(targetId))) {
+      return { success: false, reason: '道具目标无效' };
+    }
     let result = { success: true, type: 'ITEM_USED', itemId };
     if (itemId === 'MOTOR' || itemId === 'CAR') {
       player.vehicle = itemId;
@@ -1381,8 +1373,7 @@ export class GameEngine {
     } else if (itemId === 'REMOTE_DICE_ITEM') {
       const steps = Number(value);
       if (!Number.isInteger(steps) || steps < 1 || steps > 6) return { success: false, reason: '指定步数无效' };
-      this.state.phase = 'ROLLING';
-      result = { success: true, type: 'ITEM_USED', itemId, followUp: { type: 'MOVE_REQUESTED', mode: 'ROLL', steps: spiritRollSteps(player, steps) } };
+      result = { success: true, type: 'ITEM_USED', itemId, followUp: this.guidedRoll(player, steps, 'ITEM') };
     } else if (itemId === 'TELEPORTER') {
       if (!this.state.getTile(Number(targetId))) return { success: false, reason: '传送目标无效' };
       result = { success: true, type: 'ITEM_USED', itemId, followUp: { type: 'MOVE_REQUESTED', mode: 'TELEPORT', tileId: Number(targetId) } };
@@ -1404,10 +1395,13 @@ export class GameEngine {
     if (!result.success) return result;
     this.state.inventoryManager.removeItem(player, itemId);
     this.state.assetRevision++;
-    const placementEvents = result.entity?.type === 'BARRIER'
-      ? [{ type: 'ROAD_ENTITY_CHANGED', entity: result.entity }]
-      : [];
-    return { ...result, events: [{ type: 'INVENTORY_CHANGED', playerId: player.id, itemId }, ...placementEvents, ...(result.events || [])] };
+    const events = [{ type: 'INVENTORY_CHANGED', playerId: player.id, itemId }];
+    if (result.type === 'ROAD_ENTITY_CHANGED') {
+      const change = result.entity ? { entity: result.entity } : { tileId: result.tileId, removed: result.removed };
+      events.push({ type: result.type, ...change });
+    }
+    if (result.type === 'BLAST_RESOLVED') events.push({ type: 'ITEM_USED', playerId: player.id, itemId, targetId: result.centerTileId });
+    return { ...result, events: [...events, ...(result.events || [])] };
   }
 
   blastArea(player, centerTileId, radius, destructive) {
@@ -1422,7 +1416,7 @@ export class GameEngine {
       this.state.players.filter(target => !target.isBankrupt && target.currentTile === tileId).forEach(target => {
         target.vehicle = 'WALK';
         target.fuelBoostTurns = 0;
-        this.applyConfinement(target, 'HOSPITAL', destructive ? 5 : 3, destructive ? '聚变飞弹' : '战术飞弹');
+        this.applyConfinement(target, 'HOSPITAL', destructive ? 5 : 3, `${player.name} 的${destructive ? '聚变飞弹' : '战术飞弹'}`);
       });
       this.state.roadEntities = this.state.roadEntities.filter(entity => entity.tileId !== tileId);
     });
@@ -1715,8 +1709,7 @@ export class GameEngine {
       case 'REMOTE_DICE': {
         const steps = Number(value);
         if (!Number.isInteger(steps) || steps < 1 || steps > 6) return { success: false, reason: '骰子点数无效' };
-        this.state.phase = 'ROLLING';
-        followUp = { type: 'MOVE_REQUESTED', mode: 'ROLL', steps: spiritRollSteps(player, steps) };
+        followUp = this.guidedRoll(player, steps, 'CARD');
         break;
       }
       case 'OBSTACLE':
@@ -1834,8 +1827,7 @@ export class GameEngine {
               p.cash -= 1800;
               this.state.checkBankrupt(p);
             }
-            const confinement = this.applyConfinement(p, 'HOSPITAL', 3, '飞弹伤害');
-            if (!confinement.avoided) this.state.addLog(`🚀 飞弹轰炸！${confinement.recipient.name} 被炸伤住院 ${confinement.turns} 回合！`, 'danger');
+            this.applyConfinement(p, 'HOSPITAL', 3, `${player.name} 的飞弹轰炸`);
           });
         });
         this.state.addLog(`🚀 飞弹对【${this.state.getTile(center).name}】区域造成了范围轰炸！`, 'danger');
@@ -1855,8 +1847,7 @@ export class GameEngine {
               p.cash -= 4000;
               this.state.checkBankrupt(p);
             }
-            const confinement = this.applyConfinement(p, 'HOSPITAL', 5, '核弹伤害');
-            if (!confinement.avoided) this.state.addLog(`☢️ 核弹毁灭打击！${confinement.recipient.name} 受到重创住院 ${confinement.turns} 回合！`, 'danger');
+            this.applyConfinement(p, 'HOSPITAL', 5, `${player.name} 的核弹轰炸`);
           });
         });
         this.state.addLog(`☢️ 核弹爆发！【${this.state.getTile(center).name}】周围建筑化为平地！`, 'danger');

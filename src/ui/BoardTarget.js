@@ -10,7 +10,7 @@ export function pickBoardTarget(ray, board, pawns, state) {
   }
   for (const player of state.players) {
     const mesh = pawns?.getPawnMesh(player.id);
-    if (mesh) entries.set(mesh, { id: player.currentTile, name: player.name });
+    if (mesh) entries.set(mesh, { id: pawns.pawns?.[player.id]?.currentTile ?? player.currentTile, name: player.name });
   }
   for (const hit of ray.intersectObjects([...entries.keys()], true)) {
     const material = Array.isArray(hit.object.material) ? hit.object.material[hit.face?.materialIndex] : hit.object.material;

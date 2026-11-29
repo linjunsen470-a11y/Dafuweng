@@ -3,7 +3,8 @@ import { routeChoiceColor } from '../game/QuayRoutes.js';
 import { isPropertyTile } from '../game/BoardData.js';
 
 export class MinimapUI {
-  constructor(scene3D, gameState) {
+  constructor(scene3D, gameState, pawnTile = player => player.currentTile) {
+    this.pawnTile = pawnTile;
     this.scene3D = scene3D;
     this.gameState = gameState;
     this.panel = document.getElementById('minimap-panel');
@@ -151,7 +152,7 @@ export class MinimapUI {
     const players=this.gameState.players || [];
     [...players.filter(p=>p.id!==current),...players.filter(p=>p.id===current)].forEach(player => {
       if (player.isBankrupt) return;
-      const tile = this.tilesById.get(player.currentTile);
+      const tile = this.tilesById.get(this.pawnTile(player));
       if (!tile) return;
       const point = this.project(tile.position);
       ctx.beginPath();
